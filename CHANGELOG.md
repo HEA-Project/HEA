@@ -1,5 +1,13 @@
 # HEA change log
 
+## 1.26.0 — HEA I7 OperationalNeed
+- Added versioned operational metric IDs, provider descriptors/registry, immutable samples and snapshots, typed policies and OperationalNeed results.
+- Added explicit provider/metric approval metadata, fixed metric units/ranges, freshness checks and target namespace validation.
+- Added scheduling needs for metric values below/above desired ranges and explicit UNKNOWN signals; INFERRED remains distinct and is opt-in.
+- Added deterministic content-derived need identifiers, strict serialization, bounded results and 49 I7 tests.
+- I7 does not collect telemetry, query the OS, reserve resources, schedule work, execute actions, model physiology, persist snapshots or call an LLM.
+
+
 ## 1.25.0 — EFES I6 Regulation Engine
 - Added immutable RegulationDimensionSnapshot, RegulationTargetSnapshot, RegulationRule, RegulationPolicy, RegulationProposal and run/diagnostic contracts.
 - Added deterministic policy evaluation for BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT and HOLD with operation-specific parameter schemas.

@@ -1,5 +1,12 @@
 # EFES — Historial de especificación
 
+## HEA 1.26.0 — HEA I7 OperationalNeed
+- Implementados contratos tipados de métricas operativas, proveedores registrados, snapshots, políticas y OperationalNeed.
+- Añadidos métricas de recursos/tareas, unidades y rangos fijos, frescura, procedencia, TTL y límites.
+- UNKNOWN puede emitirse como señal explícita sin valor inventado; INFERRED conserva su estado y requiere permiso de política.
+- Añadidas 49 pruebas sintéticas. No hay colector de telemetría, reservas, scheduler, persistencia ni acciones automáticas.
+
+
 ## HEA 1.25.0 — EFES I6
 - Implementados contratos y RegulationEngine de propuestas únicamente.
 - Añadidas operaciones BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT y HOLD con esquemas de parámetros cerrados.

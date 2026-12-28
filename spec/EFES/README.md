@@ -44,7 +44,7 @@ Esta carpeta contiene la especificación conceptual, la investigación y las dec
 | P18 | Cerrada | Regulación e integración |
 | P19 | Cerrada | Preparación para implementación |
 
-P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior avanzó con I1 (HEA 1.20.0), I2 (HEA 1.21.0), I3 (HEA 1.22.0), I4 (HEA 1.23.0), I5 (HEA 1.24.0) e I6 (HEA 1.25.0).
+P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior avanzó con I1 (HEA 1.20.0), I2 (HEA 1.21.0), I3 (HEA 1.22.0), I4 (HEA 1.23.0), I5 (HEA 1.24.0), I6 (HEA 1.25.0) e I7 (HEA 1.26.0).
 
 ## Siguiente fase de implementación
 
@@ -56,6 +56,7 @@ P19 recomienda implementar por incrementos pequeños:
 4. SentimentDisposition — I4 implementado en HEA 1.23.0; véase ../../docs/EFES-SENTIMENT-DISPOSITION.md.
 5. AffectiveRepresentation — I5 implementado en HEA 1.24.0; véase ../../docs/EFES-AFFECTIVE-REPRESENTATION.md.
 6. Regulation Engine — I6 implementado en HEA 1.25.0; véase ../../docs/EFES-REGULATION.md.
+7. OperationalNeed — I7 implementado en HEA 1.26.0; véase ../../docs/EFES-OPERATIONAL-NEEDS.md.
 5. AffectiveRepresentation — siguiente incremento I5.
 6. RegulationEngine.
 7. OperationalNeed providers.

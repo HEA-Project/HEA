@@ -173,7 +173,7 @@ El gestor es process-local, bounded, in-memory y no tiene persistencia/timers ni
 
 SentimentStore mantiene revisiones inmutables, idempotencia, control de revisiones stale, caducidad/retractación explícitas y límites. P10 añade SENTIMENT_DISPOSITIONS como tipo de estado independiente, pero no se agrega automáticamente a ninguna allowlist. La persistencia permanece opt-in y reutiliza el almacén cifrado existente. No hay texto libre, objetivos personales, apego, Host/LLM ni ejecución de acciones.
 
-I5 — AffectiveRepresentation y su builder de solo lectura está implementado en HEA 1.24.0. I6 — RegulationProposal y RegulationEngine está implementado en HEA 1.25.0. La siguiente unidad es I7 — OperationalNeed.
+I5 — AffectiveRepresentation (HEA 1.24.0), I6 — RegulationProposal y RegulationEngine (HEA 1.25.0), e I7 — OperationalNeed (HEA 1.26.0) están implementados. La siguiente unidad es I8 — integración opcional con Host, eventos y persistencia.
 
 
 ## 14. Estado posterior a P19 — I5
@@ -184,3 +184,8 @@ I5 — AffectiveRepresentation y su builder de solo lectura está implementado e
 ## 15. Estado posterior a P19 — I6
 
 **HEA 1.25.0 — I6 implementado.** RegulationEngine acepta RegulationTargetSnapshot y RegulationPolicy y devuelve RegulationRunResult con propuestas/diagnósticos. Las propuestas son inmutables, versionadas, ligadas a target_state_ref y expected_revision, con parámetros por operación, TTL y SHA-256 de contenido. No ejecutan operaciones. La suite específica consta de 42 pruebas en tests/test_efes_regulation.py. I7 queda como siguiente incremento.
+
+
+## 16. Estado posterior a P19 — I7
+
+**HEA 1.26.0 — I7 implementado.** OperationalNeed ofrece ocho familias de métricas con unidades/rangos controlados, proveedores registrados explícitamente, snapshots inmutables, políticas con rangos/TTL/frescura/evidencia y resultados de scheduling. El motor no recoge métricas ni ejecuta acciones. La suite específica consta de 49 pruebas en tests/test_efes_needs.py. I8 queda como último incremento de integración.

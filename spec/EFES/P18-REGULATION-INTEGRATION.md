@@ -140,3 +140,10 @@ GS, TTS y Avatar son consumidores opcionales de salidas de expresión. No leen n
 **HEA 1.25.0 — I6 implementado.** RegulationEngine y sus contratos se encuentran en src/hea/efes/core/regulation.py. El motor evalúa políticas explícitas y emite propuestas tipadas para BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT y HOLD. No aplica propuestas, cambia estados, ejecuta handlers ni llama herramientas.
 
 La reevaluación requiere eventos nuevos y presupuesto explícito; una evaluación emite como máximo una propuesta de reevaluación. El Host deberá validar de nuevo target, revisión, límites, TTL y presupuesto antes de cualquier aplicación. Véase ../../docs/EFES-REGULATION.md.
+
+
+## 11. Estado de implementación — I7
+
+**HEA 1.26.0 — I7 implementado.** OperationalMetricProviderRegistry mantiene descriptores explícitos y autorizaciones de métricas; OperationalMetricSnapshot transporta muestras tipadas y OperationalNeedEngine las compara con políticas versionadas para producir señales de scheduling. Métricas incluidas: RAM disponible, CPU, almacenamiento, batería, temperatura, tareas incompletas, entradas faltantes y revisiones pendientes.
+
+Las prioridades y urgencias son parámetros de planificación, no intensidades afectivas. UNKNOWN puede emitirse sin valor ni procedencia; INFERRED no se convierte a DERIVED/OBSERVED. I7 no colecta telemetría, consulta el SO, reserva recursos ni ejecuta tareas. Véase ../../docs/EFES-OPERATIONAL-NEEDS.md.

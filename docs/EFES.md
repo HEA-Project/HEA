@@ -186,3 +186,5 @@ The I1–I5 incremental modules are documented separately:
 - [I5 AffectiveRepresentation](EFES-AFFECTIVE-REPRESENTATION.md)
 
 - [I6 Regulation Engine](EFES-REGULATION.md)
+
+- [I7 OperationalNeed](EFES-OPERATIONAL-NEEDS.md)
