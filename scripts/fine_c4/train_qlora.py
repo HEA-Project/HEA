@@ -89,7 +89,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Train HEA Fine-C4 with 4-bit NF4 QLoRA on one CUDA GPU.")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--model-id", default="meta-llama/Llama-3.1-8B")
+    parser.add_argument("--model-id", default="Qwen/Qwen3-8B-Base")
     parser.add_argument("--revision", default="main")
     parser.add_argument("--max-seq-length", type=int, default=1024)
     parser.add_argument("--epochs", type=float, default=1.0)
@@ -97,8 +97,6 @@ def main() -> int:
     parser.add_argument("--allow-non-t4", action="store_true")
     args = parser.parse_args()
 
-    if os.environ.get("HEA_LLAMA_LICENSE_USE_AUTHORIZED_BY_ELIGIBLE_LICENSEE") != "1":
-        raise SystemExit("STOP: An eligible licensee must first determine that this project use is permitted and handle any required acceptance. This environment flag is only an acknowledgement, not license acceptance or an eligibility bypass.")
     if args.max_seq_length < 256 or args.max_seq_length > 4096:
         raise SystemExit("max-seq-length must be between 256 and 4096 for this initial Colab profile")
 

@@ -1,6 +1,6 @@
 # Fine-C4 — Model adaptation stage
 
-**HEA release at start:** 1.27.0
+**HEA release at start:** 1.28.0
 **Specification version:** 0.2.0
 **Date:** 2026-12-28
 
@@ -10,9 +10,9 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 
 ## Decisions
 
-- Base model: Meta Llama 3.1 8B Base, repository meta-llama/Llama-3.1-8B.
-- Fine-tuning: QLoRA over a 4-bit NF4 training representation; export target is a Q4_0 GGUF base paired with a GGUF LoRA adapter.
-- Do not train directly from a Q4_0 GGUF file.
+- Base model: Qwen3-8B-Base, repository Qwen/Qwen3-8B-Base (Apache License 2.0).
+- Fine-tuning: QLoRA over a 4-bit NF4 training representation; export target is a Q4_K_M GGUF base paired with a GGUF LoRA adapter.
+- Do not train directly from a Q4_K_M GGUF file.
 - Dataset: behavioral episodes, not a Q&A-only corpus.
 - Three distinct roles: Generator, Critic and Adjudicator.
 - The current episode outcome is withheld from the current decision target; it may appear later as observed history.
@@ -23,11 +23,11 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 
 | Milestone | Scope | Status |
 |---|---|---|
-| FC4-01 | Base model and technical selection | Selected; license/access review pending |
+| FC4-01 | Base model and technical selection | Qwen3-8B-Base selected; public Apache-2.0 model |
 | FC4-02 | Three-teacher roles and schemas | Specification completed |
-| FC4-03 | Dataset engineering and teacher protocol | Pipeline implemented; actual provider selection and pilot corpus pending |
+| FC4-03 | Dataset engineering and teacher protocol | Validation/build pipeline implemented; local teacher models selected; runner and pilot corpus pending |
 | FC4-04 | Colab T4 QLoRA pipeline | Script and notebook prepared; no training run |
-| FC4-05 | GGUF Q4_0 export | Export script prepared; no model exported |
+| FC4-05 | GGUF Q4_K_M export | Export script prepared; no model exported |
 | FC4-06 | HEA integration | Base completion adapter and bounded decision proposal layer implemented; real model and full scheduler integration pending |
 
 ## Documents
@@ -45,7 +45,7 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 - scripts/fine_c4/validate_dataset.py — schema, provenance, hash and semantic validation
 - scripts/fine_c4/build_sft_dataset.py — scenario-grouped prompt-completion dataset generation
 - scripts/fine_c4/train_qlora.py — QLoRA training script for Colab T4
-- scripts/fine_c4/export_gguf.py — base Q4_0 + adapter GGUF export
+- scripts/fine_c4/export_gguf.py — base Q4_K_M + adapter GGUF export
 - spec/Fine-C4/prompts/ — versioned Generator, Critic and Adjudicator prompts
 - notebooks/Fine-C4/FC4-04-QLoRA-T4.ipynb — controlled training notebook
 - src/hea/llm/completion_backend.py — loopback-only raw completion adapter for a Base model

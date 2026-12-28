@@ -6,9 +6,9 @@
 
 ## Base model
 
-- Project selection: meta-llama/Llama-3.1-8B (Base, not Instruct).
+- Project selection: Qwen/Qwen3-8B-Base (pretrained Base, not Instruct), published under Apache License 2.0.
 - The repository and revision must be recorded as an exact immutable commit before training.
-- Access and license eligibility are a hard prerequisite. The Llama 3.1 license defines a Licensee as an individual (or employer/entity acting on their behalf) old enough under applicable law to provide legal consent. An adult responsible for the project must review whether an eligible licensee can lawfully authorize this project's use under the actual terms. Do not misstate age or bypass eligibility. If the license does not permit the intended arrangement, stop and choose a different base model. The script's environment gate is only a local acknowledgment, not license acceptance.
+- Qwen3-8B-Base is listed under Apache License 2.0 rather than a model-specific gated license. Follow Apache 2.0 conditions, retain applicable notices and the exact model revision, and review the upstream model card before distribution. No Llama-specific eligibility gate is required for this selected base.
 - Do not put access tokens into source files, notebooks, logs or dataset manifests. In Colab, use a secret manager and never print the token.
 
 ## Initial T4 profile
@@ -43,10 +43,9 @@ The training script verifies JSONL file hashes against manifest.json, records ba
 ## Gate to run training
 
 Do not begin until:
-1. an eligible adult has reviewed and accepted the model license;
-2. an immutable base model revision and model access path have been recorded;
-3. an accepted dataset and its validation manifest exist;
-4. the pilot has a human review and held-out validation/test groups;
-5. a Colab GPU session confirms the intended T4 profile.
+1. the Qwen model card and Apache 2.0 license have been reviewed and the exact immutable base revision recorded;
+2. an accepted dataset and its validation manifest exist;
+3. the pilot has human review and held-out validation/test groups;
+4. a Colab GPU session confirms the intended T4 profile.
 
 Training has not been run as part of this specification work.

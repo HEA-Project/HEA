@@ -1,12 +1,12 @@
 # FC4-03 — Dataset Engineering and Teacher Protocol
 
 **Version:** 0.1.0
-**Status:** pipeline implemented; teacher providers and real pilot corpus pending eligibility review
+**Status:** validation/build pipeline implemented; local teacher-model orchestration and real pilot corpus pending
 **Date:** 2026-12-28
 
 ## Objective
 
-Produce a reproducible behavioral-episode corpus for the Llama 3.1 8B Base student. The training unit is a next-decision/next-action transition grounded in a bounded state snapshot, not a standalone question-answer pair.
+Produce a reproducible behavioral-episode corpus for the Qwen3-8B-Base student. The training unit is a next-decision/next-action transition grounded in a bounded state snapshot, not a standalone question-answer pair.
 
 ## Three teacher roles
 
@@ -16,13 +16,17 @@ Produce a reproducible behavioral-episode corpus for the Llama 3.1 8B Base stude
 
 At most one bounded revision round is allowed. A deterministic validator is authoritative for schema, provenance, hashes, budget and permission gates; a model score cannot overrule it.
 
-## Teacher provider decision
+## Local teacher-model selection
 
-The protocol is provider-neutral. A provider is not eligible merely because it offers an API. Before use, an eligible adult responsible for the project must review the relevant service terms, applicable age/consent requirements, output/data-training rights, privacy, retention, rate limits, and whether generated output may lawfully be used to fine-tune another model.
+To avoid API accounts and hosted inference-provider age/retention terms, the pilot will use public model weights locally in the authorized Colab notebook, loaded sequentially in 4-bit NF4. The selected repositories publish Apache License 2.0 model files:
 
-GitHub Models is excluded: GitHub announced that GitHub Models would be retired on 30 July 2026. Groq Cloud and OpenRouter also publish 18+ eligibility requirements. They are not configured or recommended for this minor user's use. Do not create an account under a false age or route around a service's eligibility conditions.
+- Teacher A / Generator: `Qwen/Qwen3-4B-Instruct-2507`.
+- Teacher B / Critic: `mistralai/Mistral-7B-Instruct-v0.3`.
+- Teacher C / Adjudicator: `ibm-granite/granite-3.3-8b-instruct`.
 
-No provider-specific account, API key, remote call, or model has been configured in this repository. This is deliberate: the actual teacher selection remains pending a lawful, age-eligible and terms-compatible route. Local/open-weight teachers can be evaluated later from their individual licenses and technical requirements.
+These are model-weight licenses, not hosted API services. Record each exact model commit, model-card/license URL, quantization configuration, prompt version, and output SHA-256. Load only one teacher at a time to fit the T4 memory budget. The critic/adjudicator are not ground truth: deterministic schema, rights, provenance, budget and scope validators remain authoritative, followed by human review. Mistral's model card explicitly notes that the instruct model has no moderation mechanisms, so keep the simulated-only scope and independent validation in force.
+
+No commercial teacher API is configured or called. The base student remains `Qwen/Qwen3-8B-Base`.
 
 ## Data contract
 

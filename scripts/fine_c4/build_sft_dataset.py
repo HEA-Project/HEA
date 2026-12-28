@@ -127,7 +127,7 @@ def main() -> int:
     manifest = {
         "dataset_version": "hea-fine-c4-decision-sft-v0.1", "format": "prompt-completion-jsonl",
         "task": "predict_next_decision_and_action_from_current_observation_and_history",
-        "model_base": "meta-llama/Llama-3.1-8B", "prompt_protocol": "HEA-C4-BASE-PROMPT-V1",
+        "model_base": "Qwen/Qwen3-8B-Base", "prompt_protocol": "HEA-C4-BASE-PROMPT-V1",
         "split_seed": args.seed, "source_episodes_sha256": sha256_file(args.episodes),
         "source_reviews_sha256": sha256_file(args.reviews), "episode_schema_sha256": sha256_file(args.episode_schema),
         "review_schema_sha256": sha256_file(args.review_schema), "split_groups": group_membership,

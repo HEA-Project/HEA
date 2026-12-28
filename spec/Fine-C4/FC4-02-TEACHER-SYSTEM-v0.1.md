@@ -7,7 +7,7 @@
 
 ## 1. Objetivo
 
-Definir un sistema de tres profesores que ayude a construir un dataset para adaptar Llama 3.1 8B Base a la función que ocupará dentro de HEA: participar en ciclos de percepción, valoración, selección de objetivos, planificación, actuación en un entorno autorizado y evaluación de resultados.
+Definir un sistema de tres profesores que ayude a construir un dataset para adaptar Qwen3-8B-Base a la función que ocupará dentro de HEA: participar en ciclos de percepción, valoración, selección de objetivos, planificación, actuación en un entorno autorizado y evaluación de resultados.
 
 El sistema no debe optimizar únicamente la fluidez conversacional ni entrenar al modelo como un contestador de preguntas. Una conversación natural puede aparecer en un episodio, pero el objeto principal de entrenamiento es una **trayectoria de interacción** que contiene estado, observaciones, objetivos, decisiones, acciones y resultados.
 

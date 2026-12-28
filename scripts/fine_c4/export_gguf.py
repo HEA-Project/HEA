@@ -22,7 +22,7 @@ def run(command: list[str]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export HEA's trained LoRA adapter beside a Q4_0 GGUF base model.")
+    parser = argparse.ArgumentParser(description="Export HEA's trained LoRA adapter beside a Q4_K_M GGUF base model.")
     parser.add_argument("--llama-cpp-dir", type=Path, required=True)
     parser.add_argument("--base-model-dir", type=Path, required=True)
     parser.add_argument("--adapter-dir", type=Path, required=True)
@@ -38,16 +38,16 @@ def main() -> int:
             raise SystemExit(f"Required file not found: {path}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    base_f16 = args.output_dir / "hea-llama31-8b-base-f16.gguf"
-    base_q4 = args.output_dir / "hea-llama31-8b-base-Q4_0.gguf"
+    base_f16 = args.output_dir / "hea-qwen3-8b-base-f16.gguf"
+    base_q4 = args.output_dir / "hea-qwen3-8b-base-Q4_K_M.gguf"
     adapter_gguf = args.output_dir / "hea-fc4-lora-f16.gguf"
 
     run([sys.executable, str(convert_base), str(args.base_model_dir), "--outfile", str(base_f16), "--outtype", "f16"])
-    run([str(quantize), str(base_f16), str(base_q4), "Q4_0"])
+    run([str(quantize), str(base_f16), str(base_q4), "Q4_K_M"])
     run([sys.executable, str(convert_lora), str(args.adapter_dir), "--base", str(args.base_model_dir), "--outfile", str(adapter_gguf), "--outtype", "f16"])
 
     if not base_q4.is_file() or not adapter_gguf.is_file() or base_q4.stat().st_size == 0 or adapter_gguf.stat().st_size == 0:
-        raise SystemExit("Export verification failed: expected non-empty Q4_0 base and LoRA GGUF files.")
+        raise SystemExit("Export verification failed: expected non-empty Q4_K_M base and LoRA GGUF files.")
     if not args.keep_f16_base:
         base_f16.unlink(missing_ok=True)
 
@@ -55,13 +55,13 @@ def main() -> int:
     training_metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {}
     manifest = {
         "stage": "Fine-C4-FC4-05",
-        "base_model_id": training_metadata.get("base_model_id", "meta-llama/Llama-3.1-8B"),
+        "base_model_id": training_metadata.get("base_model_id", "Qwen/Qwen3-8B-Base"),
         "base_model_revision_resolved": training_metadata.get("base_model_revision_resolved"),
-        "quantized_base": {"file": base_q4.name, "quantization": "Q4_0", "bytes": base_q4.stat().st_size, "sha256": sha256_file(base_q4)},
+        "quantized_base": {"file": base_q4.name, "quantization": "Q4_K_M", "bytes": base_q4.stat().st_size, "sha256": sha256_file(base_q4)},
         "adapter": {"file": adapter_gguf.name, "format": "GGUF-LoRA-F16", "bytes": adapter_gguf.stat().st_size, "sha256": sha256_file(adapter_gguf)},
         "training_metadata_sha256": sha256_file(metadata_path) if metadata_path.exists() else None,
         "inference_pair_required": True,
-        "note": "The fine-tuned model is the Q4_0 base plus this LoRA adapter. They are not a single merged Q4_0 file.",
+        "note": "The fine-tuned model is the Q4_K_M base plus this LoRA adapter. They are not a single merged GGUF file.",
     }
     (args.output_dir / "hea-fc4-export-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
