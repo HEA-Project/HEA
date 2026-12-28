@@ -178,3 +178,9 @@ I4 añade SentimentDisposition como disposición evaluativa computacional dirigi
 SentimentEngine evalúa evidencia estructurada con política versionada: ventana temporal, estados de evidencia admitidos, cantidad mínima/máxima, caducidad y tratamiento de contradicciones. Distingue UNRESOLVED de AMBIVALENT; valence e importance son campos opcionales controlados por política y confidence no se inventa ni calibra. SentimentStore conserva revisiones inmutables, comprueba actualizaciones stale, y expone retractación, caducidad y exportación explícitas.
 
 P10 admite el estado SENTIMENT_DISPOSITIONS mediante una nueva entrada allowlist; la persistencia sigue desactivada por defecto y reutiliza EncryptedMemoryStore. I4 no analiza conversaciones, no modela personas ni apego, no se integra con Host/LLM y no ejecuta acciones. Véase [referencia I4](EFES-SENTIMENT-DISPOSITION.md), [matriz v1.23](INTEGRATION-MATRIX-v1.23.md) y [verificación v1.23](VERIFICATION-v1.23.md). La siguiente etapa es I5 — AffectiveRepresentation.
+
+
+## Modern EFES modules
+The I1–I5 incremental modules are documented separately:
+- [I4 SentimentDisposition](EFES-SENTIMENT-DISPOSITION.md)
+- [I5 AffectiveRepresentation](EFES-AFFECTIVE-REPRESENTATION.md)

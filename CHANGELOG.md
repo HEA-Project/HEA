@@ -1,5 +1,14 @@
 # HEA change log
 
+## 1.24.0 — EFES I5 AffectiveRepresentation
+- Added a deterministic, read-only AffectiveRepresentation builder over explicit P1–P6/I4 source snapshots.
+- Added bounded component references and metadata-only summaries for appraisal, active episodes, EmotionGraph, core affect, mood, active dispositions, current motivational tendencies and arbitration results.
+- Added UTC timestamp checks, stale-source diagnostics, strict schema compatibility, UNKNOWN/INFERRED propagation and deep immutable summaries.
+- Added content-derived snapshot identifiers and tamper-detecting serialization round trips.
+- Added 25 I5 synthetic acceptance tests. No source module is mutated; no raw user text, prompts, transcripts or payloads are copied.
+- No persistence, Host registration, LLM invocation, regulation, actions, dependencies or psychological-validity claim was added.
+
+
 ## 1.23.0 — EFES I4 SentimentDisposition
 - Added immutable, versioned SentimentDisposition, NonPersonalTarget, structured SentimentEvidence and SentimentEvaluationPolicy contracts.
 - Added SentimentEngine with evidence-window filtering, explicit contradiction policies, UNRESOLVED/AMBIVALENT distinction and policy-controlled valence/importance output.

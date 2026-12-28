@@ -188,6 +188,26 @@ from .sentiment import (
     SentimentStore,
 )
 
+
+from .representation import (
+    AFFECTIVE_REPRESENTATION_SCHEMA_VERSION,
+    AFFECTIVE_REPRESENTATION_ID,
+    AFFECTIVE_REPRESENTATION_ALGORITHM_VERSION,
+    MAX_REPRESENTATION_SOURCES,
+    MAX_REPRESENTATION_SUMMARY_BYTES,
+    AffectiveRepresentationError,
+    RepresentationInputError,
+    RepresentationCompatibilityError,
+    RepresentationCapacityError,
+    RepresentationComponentKind,
+    RepresentationAvailability,
+    AffectiveStateRefs,
+    AffectiveRepresentationConfig,
+    RepresentationComponent,
+    AffectiveRepresentation,
+    AffectiveRepresentationBuilder,
+)
+
 __all__ = [
     "MAX_ACCEPTED_POLICIES",
     "MAX_INBOX_PENDING",
@@ -345,4 +365,20 @@ __all__ = [
     "SentimentStoreReceipt",
     "SentimentEngine",
     "SentimentStore",
+    "AFFECTIVE_REPRESENTATION_SCHEMA_VERSION",
+    "AFFECTIVE_REPRESENTATION_ID",
+    "AFFECTIVE_REPRESENTATION_ALGORITHM_VERSION",
+    "MAX_REPRESENTATION_SOURCES",
+    "MAX_REPRESENTATION_SUMMARY_BYTES",
+    "AffectiveRepresentationError",
+    "RepresentationInputError",
+    "RepresentationCompatibilityError",
+    "RepresentationCapacityError",
+    "RepresentationComponentKind",
+    "RepresentationAvailability",
+    "AffectiveStateRefs",
+    "AffectiveRepresentationConfig",
+    "RepresentationComponent",
+    "AffectiveRepresentation",
+    "AffectiveRepresentationBuilder",
 ]

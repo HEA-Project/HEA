@@ -128,4 +128,11 @@ El Host conserva el control de escritura, autorización, persistencia y retenci�
 
 SentimentStore conserva revisiones inmutables, permite retractación y caducidad explícitas y limita el historial. El adaptador P10 acepta SENTIMENT_DISPOSITIONS solo cuando se añade expresamente a la allowlist; la persistencia permanece desactivada por defecto. No se incorpora texto libre, perfiles de personas, apego, confidence calibrada ni integración automática con Host. Véase ../../docs/EFES-SENTIMENT-DISPOSITION.md.
 
-AffectiveRepresentation permanece pendiente de I5 y continúa definida como vista derivada de solo lectura.
+AffectiveRepresentation pasó a implementación en I5. La vista sigue siendo derivada y de solo lectura; véase ../../docs/EFES-AFFECTIVE-REPRESENTATION.md.
+
+
+## 9. Estado de implementación — I5
+
+**HEA 1.24.0 — I5 implementado.** AffectiveRepresentationBuilder compone snapshots tipados explícitos de appraisal, episodios activos, EmotionGraph, CoreAffectState, MoodState, SentimentDisposition activas, tendencias motivacionales vigentes y ArbitrationResult. La API está en src/hea/efes/core/representation.py.
+
+La representación es determinista, bounded, inmutable y de solo lectura. Las fuentes ausentes se marcan UNAVAILABLE; las fuentes obsoletas se marcan STALE; UNKNOWN e INFERRED se conservan sin fabricar valores neutrales. Los esquemas no compatibles y las fechas futuras se rechazan. No se copian payloads de origen ni se introduce persistencia o integración Host.

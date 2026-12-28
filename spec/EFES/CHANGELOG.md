@@ -1,5 +1,12 @@
 # EFES — Historial de especificación
 
+## HEA 1.24.0 — EFES I5
+- Implementada AffectiveRepresentation como instantánea integrada, derivada y de solo lectura sobre referencias P1–P6/I4 explícitas.
+- Añadidos estados de disponibilidad, evidencia UNKNOWN/INFERRED, diagnóstico stale, compatibilidad estricta de esquemas y snapshots inmutables con ID determinista.
+- Añadidas 25 pruebas de aceptación para fuentes completas/ausentes, integridad, expiración, límites, serialización y ausencia de copia de payloads.
+- Sin persistencia, integración Host/LLM ni mutación de fuentes; I6 continúa con RegulationEngine.
+
+
 ## HEA 1.23.0 — EFES I4
 - Implementados NonPersonalTargetRegistry, SentimentEvidence, SentimentEvaluationPolicy, SentimentDisposition, SentimentEngine y SentimentStore.
 - Añadidos estados POSITIVE/NEGATIVE/AMBIVALENT/UNRESOLVED, ventanas de evidencia, revisiones inmutables, caducidad y retractación explícitas.

@@ -1,14 +1,14 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.23.0
+**Version:** 1.24.0
 
-**Software release:** v1.23.0 — EFES I4 SentimentDisposition
+**Software release:** v1.24.0 — EFES I5 AffectiveRepresentation
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
 
-## Included in v1.23.0
+## Included in v1.24.0
 
 Everything from v0.1.0–v1.22.0, plus:
 - Added versioned SentimentDisposition, structured SentimentEvidence, explicit SentimentEvaluationPolicy and strict serialization contracts.
@@ -21,7 +21,7 @@ Everything from v0.1.0–v1.22.0, plus:
 - I4 does not ingest conversations or raw text, profile people, infer attachment, create psychological claims, connect Host/LLM, or execute actions.
 - I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
-See docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
+See docs/EFES-AFFECTIVE-REPRESENTATION.md, docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
 
 ## Included in v1.17.0
 
@@ -341,3 +341,9 @@ Vision is optional and disabled unless a `VisionBackend` is explicitly injected.
 `LlamaCppVisionBackend` sends a multimodal `image_url` data URI to a loopback-only llama.cpp `/v1/chat/completions` endpoint. The loaded model must support vision and have its matching multimodal projector. The request contains no tools; proxies and redirects are disabled. `VisionResult` is marked `untrusted=True`; it is not automatically stored in encrypted memory or promoted to identity/EFES facts. Runtime events include metadata only, not the image path, image bytes, prompt or response text. See `docs/VISION.md`.
 
 No remote endpoint, image URL, webcam, background capture, OCR guarantee, facial identification, sensitive-trait inference, automatic avatar selection or autonomous external action is provided by this release.
+
+
+## I5 AffectiveRepresentation
+- Added a reference-based integrated snapshot over explicit appraisal, episode, graph, affect, mood, disposition, motivation and arbitration state.
+- Unknown evidence, inferred evidence, missing sources and stale snapshots remain distinct.
+- Snapshot is deterministic, immutable and read-only; no source payload or raw text is copied.

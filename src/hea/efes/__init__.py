@@ -153,6 +153,26 @@ from .core.sentiment import (
     SentimentStore,
 )
 
+
+from .core.representation import (
+    AFFECTIVE_REPRESENTATION_SCHEMA_VERSION,
+    AFFECTIVE_REPRESENTATION_ID,
+    AFFECTIVE_REPRESENTATION_ALGORITHM_VERSION,
+    MAX_REPRESENTATION_SOURCES,
+    MAX_REPRESENTATION_SUMMARY_BYTES,
+    AffectiveRepresentationError,
+    RepresentationInputError,
+    RepresentationCompatibilityError,
+    RepresentationCapacityError,
+    RepresentationComponentKind,
+    RepresentationAvailability,
+    AffectiveStateRefs,
+    AffectiveRepresentationConfig,
+    RepresentationComponent,
+    AffectiveRepresentation,
+    AffectiveRepresentationBuilder,
+)
+
 _ENGINE_EXPORTS = (
     "ALGORITHM_VERSION",
     "AffectEngine",
@@ -364,6 +384,22 @@ __all__ = [
     "SentimentStoreReceipt",
     "SentimentEngine",
     "SentimentStore",
+    "AFFECTIVE_REPRESENTATION_SCHEMA_VERSION",
+    "AFFECTIVE_REPRESENTATION_ID",
+    "AFFECTIVE_REPRESENTATION_ALGORITHM_VERSION",
+    "MAX_REPRESENTATION_SOURCES",
+    "MAX_REPRESENTATION_SUMMARY_BYTES",
+    "AffectiveRepresentationError",
+    "RepresentationInputError",
+    "RepresentationCompatibilityError",
+    "RepresentationCapacityError",
+    "RepresentationComponentKind",
+    "RepresentationAvailability",
+    "AffectiveStateRefs",
+    "AffectiveRepresentationConfig",
+    "RepresentationComponent",
+    "AffectiveRepresentation",
+    "AffectiveRepresentationBuilder",
     *_ENGINE_EXPORTS,
     *_PERSISTENCE_EXPORTS,
 ]
