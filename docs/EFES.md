@@ -184,3 +184,5 @@ P10 admite el estado SENTIMENT_DISPOSITIONS mediante una nueva entrada allowlist
 The I1–I5 incremental modules are documented separately:
 - [I4 SentimentDisposition](EFES-SENTIMENT-DISPOSITION.md)
 - [I5 AffectiveRepresentation](EFES-AFFECTIVE-REPRESENTATION.md)
+
+- [I6 Regulation Engine](EFES-REGULATION.md)

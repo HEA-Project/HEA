@@ -133,3 +133,10 @@ GS, TTS y Avatar son consumidores opcionales de salidas de expresión. No leen n
 - [x] Degradación segura y pruebas futuras especificadas.
 
 **Conclusión:** P18 queda cerrada como diseño de integración. La regulación no se activa autónomamente y todas las transiciones persistentes permanecen bajo el Host.
+
+
+## 10. Estado de implementación — I6
+
+**HEA 1.25.0 — I6 implementado.** RegulationEngine y sus contratos se encuentran en src/hea/efes/core/regulation.py. El motor evalúa políticas explícitas y emite propuestas tipadas para BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT y HOLD. No aplica propuestas, cambia estados, ejecuta handlers ni llama herramientas.
+
+La reevaluación requiere eventos nuevos y presupuesto explícito; una evaluación emite como máximo una propuesta de reevaluación. El Host deberá validar de nuevo target, revisión, límites, TTL y presupuesto antes de cualquier aplicación. Véase ../../docs/EFES-REGULATION.md.

@@ -1,5 +1,14 @@
 # HEA change log
 
+## 1.25.0 — EFES I6 Regulation Engine
+- Added immutable RegulationDimensionSnapshot, RegulationTargetSnapshot, RegulationRule, RegulationPolicy, RegulationProposal and run/diagnostic contracts.
+- Added deterministic policy evaluation for BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT and HOLD with operation-specific parameter schemas.
+- Added stale/future target checks, strict UNKNOWN/INFERRED handling, exact target revision binding, TTLs and content-derived proposal identities.
+- Added new-event and reassessment-budget gates; at most one reassessment proposal is emitted per evaluation.
+- Added 42 I6 contract and engine tests. RegulationEngine only returns proposals; it does not apply them or invoke actions.
+- No Host auto-registration, persistence, background tasks, LLM, external actions, dependencies or psychological-validity claim was added.
+
+
 ## 1.24.0 — EFES I5 AffectiveRepresentation
 - Added a deterministic, read-only AffectiveRepresentation builder over explicit P1–P6/I4 source snapshots.
 - Added bounded component references and metadata-only summaries for appraisal, active episodes, EmotionGraph, core affect, mood, active dispositions, current motivational tendencies and arbitration results.

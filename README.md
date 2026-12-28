@@ -1,14 +1,14 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.24.0
+**Version:** 1.25.0
 
-**Software release:** v1.24.0 — EFES I5 AffectiveRepresentation
+**Software release:** v1.25.0 — EFES I6 Regulation Engine
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
 
-## Included in v1.24.0
+## Included in v1.25.0
 
 Everything from v0.1.0–v1.22.0, plus:
 - Added versioned SentimentDisposition, structured SentimentEvidence, explicit SentimentEvaluationPolicy and strict serialization contracts.
@@ -21,7 +21,7 @@ Everything from v0.1.0–v1.22.0, plus:
 - I4 does not ingest conversations or raw text, profile people, infer attachment, create psychological claims, connect Host/LLM, or execute actions.
 - I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
-See docs/EFES-AFFECTIVE-REPRESENTATION.md, docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
+See docs/EFES-REGULATION.md, docs/EFES-AFFECTIVE-REPRESENTATION.md, docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
 
 ## Included in v1.17.0
 
@@ -347,3 +347,9 @@ No remote endpoint, image URL, webcam, background capture, OCR guarantee, facial
 - Added a reference-based integrated snapshot over explicit appraisal, episode, graph, affect, mood, disposition, motivation and arbitration state.
 - Unknown evidence, inferred evidence, missing sources and stale snapshots remain distinct.
 - Snapshot is deterministic, immutable and read-only; no source payload or raw text is copied.
+
+
+## I6 Regulation Engine
+- Added a deterministic, proposal-only policy engine with five bounded operation types.
+- Every proposal binds an exact target reference/revision, policy version, reason, evidence state, provenance and TTL.
+- Reassessment requires fresh event references and a finite budget. The Host must validate and apply any accepted proposal.

@@ -173,9 +173,14 @@ El gestor es process-local, bounded, in-memory y no tiene persistencia/timers ni
 
 SentimentStore mantiene revisiones inmutables, idempotencia, control de revisiones stale, caducidad/retractación explícitas y límites. P10 añade SENTIMENT_DISPOSITIONS como tipo de estado independiente, pero no se agrega automáticamente a ninguna allowlist. La persistencia permanece opt-in y reutiliza el almacén cifrado existente. No hay texto libre, objetivos personales, apego, Host/LLM ni ejecución de acciones.
 
-I5 — AffectiveRepresentation y su builder de solo lectura está implementado en HEA 1.24.0. La siguiente unidad es I6 — RegulationProposal y RegulationEngine.
+I5 — AffectiveRepresentation y su builder de solo lectura está implementado en HEA 1.24.0. I6 — RegulationProposal y RegulationEngine está implementado en HEA 1.25.0. La siguiente unidad es I7 — OperationalNeed.
 
 
 ## 14. Estado posterior a P19 — I5
 
 **HEA 1.24.0 — I5 implementado.** AffectiveRepresentation integra referencias y resúmenes mínimos para ocho familias de fuentes P1–P6/I4. El builder es puro y no modifica episodios, grafo, afecto, ánimo, disposiciones, tendencias o arbitraje. La matriz de pruebas I5 está en tests/test_efes_representation.py (25 pruebas). I6 queda como siguiente incremento.
+
+
+## 15. Estado posterior a P19 — I6
+
+**HEA 1.25.0 — I6 implementado.** RegulationEngine acepta RegulationTargetSnapshot y RegulationPolicy y devuelve RegulationRunResult con propuestas/diagnósticos. Las propuestas son inmutables, versionadas, ligadas a target_state_ref y expected_revision, con parámetros por operación, TTL y SHA-256 de contenido. No ejecutan operaciones. La suite específica consta de 42 pruebas en tests/test_efes_regulation.py. I7 queda como siguiente incremento.

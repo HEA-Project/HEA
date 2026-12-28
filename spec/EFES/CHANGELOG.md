@@ -1,5 +1,12 @@
 # EFES — Historial de especificación
 
+## HEA 1.25.0 — EFES I6
+- Implementados contratos y RegulationEngine de propuestas únicamente.
+- Añadidas operaciones BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT y HOLD con esquemas de parámetros cerrados.
+- Añadidas validaciones de revisión objetivo, TTL, evidencia UNKNOWN/INFERRED, datos stale/future y presupuesto de reevaluación.
+- Añadidas 42 pruebas sintéticas de I6. La aplicación de propuestas permanece bajo autoridad exclusiva del Host y del módulo propietario.
+
+
 ## HEA 1.24.0 — EFES I5
 - Implementada AffectiveRepresentation como instantánea integrada, derivada y de solo lectura sobre referencias P1–P6/I4 explícitas.
 - Añadidos estados de disponibilidad, evidencia UNKNOWN/INFERRED, diagnóstico stale, compatibilidad estricta de esquemas y snapshots inmutables con ID determinista.
