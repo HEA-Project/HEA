@@ -1,0 +1,266 @@
+# HEA change log
+
+## 1.20.0 — EFES I1 Profile Contracts
+- Added immutable, versioned ProfileDefinition / EmotionProfile contracts and declarative ProfileCondition operators.
+- Added EvidencePolicy, ConditionEvaluation and ProfileMatch result contracts with strict schema validation, UTC timestamps, bounded JSON, deep immutability and provenance checks.
+- Added catalog validation, duplicate profile-version rejection and MATCH / NO_MATCH / INDETERMINATE consistency rules.
+- Exported the new public API while preserving P5's existing ConditionOperator name as ProfileConditionOperator for the new profile-specific enum.
+- Added 68 synthetic I1 tests for serialization, validation, evidence semantics, provenance, limits, catalog behavior and public API compatibility.
+- I1 is contracts-only: no profile matcher, emotion episode manager, Host/LLM/memory/persistence integration or calibrated emotion catalog was added.
+- No new runtime dependencies were added; P0–P13 implementations and persisted formats remain unchanged.
+
+
+## 1.19.0 — EFES P13 Host Authorization and Execution Boundary
+- Added immutable, size-bounded JSON ExecutionRequest contracts with exact action/resource scope, expiry and canonical SHA-256 request binding.
+- Added a Host-owned allowlist of fixed trusted handlers registered before startup and sealed when the Host starts; no shell, eval, subprocess or dynamic module loading is provided.
+- Added explicit human-confirmation assertion from the trusted application layer, short-lived exact-scope capabilities, one-shot bearer approvals, revocation, expiry and shutdown cleanup.
+- Made execution fail closed without a configured hash-chain audit log; audit records contain request identifiers/digests and metadata, never bearer tokens or payload content.
+- Added HEA Host and Runtime APIs for pre-start handler registration, approval and dispatch of the exact approved request.
+- Added 26 P13 regressions covering validation, immutable payloads, scope, audit failure, confirmation, request binding, replay, expiry, revocation, concurrent dispatch, handler failure and shutdown coordination.
+- P12 research review completed: added source synthesis, four-dataset register and tiered evaluation protocol. No dataset was downloaded, no public-dataset benchmark was run and no human-subject validation was conducted.
+- Limitations: application authentication/MFA/UI remain external; handlers are same-process trusted code without OS isolation; external side effects are at-most-once dispatch attempts, not exactly-once transactions; distributed replay prevention is not implemented.
+
+
+## 1.18.0 — EFES P12 Scientific Research Review
+- Completed a narrative review of appraisal, component-process, dimensional and overlapping-network approaches.
+- Added a source-backed register of GoEmotions, EmoBank, MELD and IEMOCAP, including benchmark suitability and license/provenance cautions.
+- Added a three-tier evaluation protocol separating software verification, computational behavior and empirical human-subject validation.
+- No dataset was downloaded, no public benchmark was executed and no human-subject validation was conducted.
+- This is a research/documentation milestone; it does not alter the EFES affect algorithms or calibrate their engineering parameters.
+
+## 1.17.0 — EFES P11 Concurrency and Stress Verification
+- Made ProposalInbox compound state operations thread-safe and linearizable for submissions, capacity checks, reviews, expiry, reads, snapshots and restores.
+- Serialized Host adapter lifecycle and mutation workflows so inbox snapshot → mutation → encrypted checkpoint/rollback cannot interleave across concurrent async calls.
+- Protected reviewer grant/revoke/prune operations and the credential registry with explicit lock ordering and retained the existing credential capacity.
+- Made the legacy AffectEngine update/decay path and EncryptedMemoryAffectPersistence adapter thread-safe; first concurrent legacy writes converge on one keyed record while pre-P11 IDs remain compatible.
+- Added multithreaded and async regression tests for deduplication, capacity contention, one-time review transitions, consistent snapshots, credential limits and concurrent Host persistence.
+- Added scripts/stress_efes.py, a bounded local runner for duplicate submits, capacity pressure, competing reviews and independent SQLite persistence writers.
+- Added 11 P11 concurrency regressions; verified 701 full-suite tests, 9/9 EFES evaluation scenarios and four stress scenarios (report: logs/efes-stress-v1.17.json).
+- No distributed Host coordination, multi-Host inbox merge, OS isolation, ACP integration or action execution was introduced.
+
+## Security hardening — included in HEA 1.16.0
+- Raised the minimum supported cryptography version to 51.0.1 and the optional Pillow image dependency to 13.0.0, covering the security advisories confirmed for older releases.
+- Added terminal-control and bidirectional-control escaping before rendering model output and runtime/chat errors.
+- Changed speech subprocess output streams to DEVNULL; transcription results continue through bounded result files, avoiding unbounded in-memory stdout/stderr capture.
+- Hardened encrypted-memory and audit-log file handling: reject group/world-writable parent directories, use no-follow file opens where supported, and enforce owner-only file modes.
+- Bounded individual audit records to 8 KiB and made verification read records with a bounded line read.
+- Added regression tests for terminal escaping, subprocess stream handling, unsafe directory permissions, audit symlinks and oversized records.
+- Documented that Python in-process module registration and authorized_by conventions do not isolate malicious modules.
+
+
+## 1.16.0 — EFES P10 Persistence and Lifecycle Management
+- Added optional encrypted persistence for an explicit allowlist of EFES state families: legacy affect, core affect, mood, emotion graph and credential-free proposal inbox snapshots.
+- Reused `EncryptedMemoryStore` AES-256-GCM/Argon2id storage with a versioned, authenticated envelope, transactional writes, integrity and compatibility checks, bounded retention, explicit deletion and lazy expiry.
+- Added credential-free inbox entry/snapshot serialization and atomic snapshot replacement; reviewer bearer credentials remain RAM-only and must be re-issued after restart.
+- Integrated optional proposal inbox recovery and write-through into the Host lifecycle; persistence failure rolls back the in-memory mutation.
+- Added an explicit, non-destructive migration of the existing `efes-affect-v1` snapshot into the new envelope; the legacy adapter and format remain unchanged.
+- Persistence is disabled by default. No action execution, ACP adapter, automatic migration, background save, plaintext export or new cryptographic subsystem was added.
+- Added 39 P10 synthetic persistence and lifecycle tests, including a two-connection concurrent-writer regression and compatibility with pre-release P10 record IDs.
+
+## 1.15.0 — EFES P9 Synthetic Evaluation
+- Added a repeatable synthetic evaluation matrix covering functional repeatability, UNKNOWN propagation, immutable graph snapshots, mood stability, parameter ablation, proposal TTL and review-only boundaries.
+- Added scripts/evaluate_efes.py to run the scenario suite and atomically write a versioned JSON evaluation report.
+- Documented that synthetic regression tests do not establish psychological validity, consciousness or clinical performance.
+- No automatic calibration, human-subject profiling, emotion inference or autonomous action loop was added.
+
+## 1.14.0 — EFES P8 Host Integration
+- Integrated the P7 ProposalInbox as an optional Host module registered before startup and managed by the real module lifecycle.
+- Added HEARuntime and Host APIs to submit, inspect, review and expire proposals.
+- Added short-lived reviewer bearer credentials, exact-scope PermissionGate capabilities, revocation and shutdown cleanup.
+- Moved submission/review/expiry timestamps to the Host-owned UTC clock so callers cannot backdate reviews.
+- Added metadata-only event contracts; tokens and raw proposal payloads are not emitted.
+- The inbox remains RAM-only; external identity providers, MFA, durable inbox history, ACP and action execution are not included.
+
+## 1.13.0 — EFES P7 Proposal Review Inbox
+- Added an ephemeral RAM-only ProposalInbox for arbitrated motivational proposals.
+- Added explicit arbitration policy allowlist, bounded pending capacity and idempotent duplicate handling.
+- Added caller-driven TTL expiration and review metadata states ACKNOWLEDGED, DISMISSED and DEFERRED.
+- Added batch capacity validation before commit so over-capacity submissions do not partially modify the inbox.
+- Added 24 synthetic tests for policy allowlisting, lineage, deduplication, expiry, capacity, review states and absence of execution methods.
+- The inbox is not wired into Host/ModuleManager/HEARuntime; no reviewer authentication, durable audit, ACP adapter, permissions or action execution.
+- P0–P6 and legacy efes-affect-v1 remain unchanged.
+
+## 1.12.0 — EFES P6 Motivational Proposal Arbitration
+- Added TendencyConflictRule and versioned ArbitrationPolicy for explicit mutually exclusive TendencyKind pairs.
+- Added TendencyArbitrator with deterministic priority/urgency ordering and optional preferred-kind override.
+- Added ArbitrationResult separating selected, suppressed and expired proposals.
+- Added suppression reasons for preferred-kind, priority and capacity limits.
+- Added policy lineage, timestamp checks, bounded conflict rules and selected proposal caps.
+- Added 18 synthetic P6 arbitration tests; no Host/ACP/tool/command integration or execution.
+- P0–P5 and legacy efes-affect-v1 remain unchanged.
+
+## 1.11.0 — EFES P5 Motivational Tendencies
+- Added declarative TendencyRule, AppraisalCondition and operator contracts (GTE, LTE, BETWEEN).
+- Added MotivationalEngine to evaluate versioned rules over numeric AppraisalProfile dimensions bound to an ACTIVE EmotionEpisode.
+- Added non-executable MotivationalTendency proposals with priority, urgency, source lineage, provenance and bounded TTL.
+- Added deterministic proposal IDs and stable priority/urgency ordering; multiple proposals can coexist.
+- Missing, UNKNOWN, non-numeric and out-of-scale dimensions block a proposal with sanitized diagnostics.
+- INFERRED appraisal evidence propagates to output tendency status.
+- No default rules, action execution, command/tool fields, ACP calls, memory persistence, rule learning or conflict arbitration.
+- Added 36 synthetic P5 tests; P0–P4 and legacy efes-affect-v1 remain unchanged.
+
+## 1.10.0 — EFES P4 Core Affect & Mood Dynamics
+- Added two-axis CoreAffectState contracts for valence [-1,1] and arousal [0,1]; legacy dominance is not included or migrated.
+- Added a versioned configurable CoreAffectProjector with explicit weighted appraisal mappings and source-scale normalization.
+- Added UNKNOWN propagation, traceable provenance and INFERRED status preservation; no default coefficients or confidence calibration are invented.
+- Added serializable projection configuration and strict validation of axes, weights, ranges and timestamps.
+- Added MoodDynamicsConfig, MoodState and MoodDynamics with explicit baselines, separate per-axis time constants, first-order exponential updates and explicit baseline decay.
+- Mood updates are caller-driven, reject stale/future inputs, enforce configuration lineage and maintain bounded source history; no timers or background jobs.
+- Added 70 synthetic P4 tests for affect axes, projection and mood dynamics.
+- Legacy AffectVector, dominance axis and efes-affect-v1 remain unchanged; P4 is not connected to runtime, memory, LLM or ACP.
+
+## 1.9.0 — EFES P3 Emotion Graph
+- Added immutable EmotionGraph snapshots with concurrent active episodes and revisioned updates.
+- Added typed GraphEndpoint and EmotionGraphEdge for episode/component relationships.
+- Added seven relation types with explicit symmetric/directed semantics and duplicate checks.
+- Validated edge endpoints, component IDs, source/target component semantics, provenance and timestamps.
+- Added bounds of 128 episodes, 64 active episodes and 512 graph edges.
+- Added 28 synthetic graph tests; no automatic relation inference, graph persistence or runtime integration.
+- P0, P1, P2 and legacy efes-affect-v1 remain unchanged.
+
+## 1.8.0 — EFES P2 Emotion Episode Core
+- Added immutable EmotionEpisode snapshots created from AppraisalRunResult.
+- Added typed EpisodeComponent records for appraisal and future component families.
+- Preserved UNKNOWN dimensions as explicit episode components.
+- Added versioned JSON serialization for components, episodes and lifecycle transitions.
+- Added legal ACTIVE -> RESOLVED and ACTIVE -> SUPERSEDED transitions with immutable history.
+- Added monotonic timestamps, unique component IDs, safe provenance and bounded component/history counts.
+- Added 33 synthetic episode tests; no runtime persistence, episode concurrency manager or graph edges.
+- P0, P1 and legacy efes-affect-v1 remain unchanged.
+
+## 1.7.0 — EFES P1 Appraisal Engine
+- Added AppraisalEngine with immutable, versioned schema and registered per-dimension evaluator interfaces.
+- Added ten default dimensions covering goal relevance, novelty, goal congruence, expected consequences, agency attribution, controllability, coping potential, certainty, normative significance and experimental prediction error.
+- Added numeric, categorical and structured-value definitions with strict input validation.
+- Added a structured payload evaluator that reads only named fields from appraisal.observation events; it never parses free-form text.
+- Added UNKNOWN fallback and sanitized diagnostics for missing evaluators, unsupported event types, missing fields and invalid/failing outputs.
+- Added explicit schema ID/version lineage to AppraisalRunResult.
+- Added 35 synthetic P1 tests. P0 contracts and the legacy efes-affect-v1 engine remain unchanged.
+- P1 is not yet integrated with Host/runtime, LLM, memory, GS, avatar or ACP.
+
+## 1.6.0 — EFES P0 Contracts
+- Added standard-library-only EFES contracts: AffectiveEvent, EventProvenance, AppraisalDimension, NumericScale and AppraisalProfile.
+- Added EvidenceStatus with explicit UNKNOWN handling; unknown is distinct from numeric zero or neutral.
+- Added immutable, bounded JSON payload/context validation, safe identifiers, UTC-normalized aware timestamps and strict serialization contracts.
+- Added ModulatorSpec and Modulator protocol with declared input keys and target dimensions.
+- Added apply_modulator() validation for scope, profile lineage, monotonic timestamps and mandatory modulator provenance on changed dimensions.
+- Exported the new contracts from hea.efes and hea.efes.core.
+- Made legacy EFES engine symbols lazy-loaded so contract-only imports do not load encrypted-memory dependencies.
+- Added 39 synthetic unit tests for contracts, serialization, immutability, uncertainty, modular scope and public API imports; all 367 project tests pass.
+- Modernized PEP 639 license metadata and raised the build-time setuptools minimum to 77 to avoid the deprecation warning emitted by current setuptools.
+- No new runtime dependency. The legacy AffectEngine and efes-affect-v1 behavior remain unchanged.
+- P0 contracts are not yet connected to the HEA runtime or a live appraisal engine.
+
+## 1.5.0 — Vision Input Core
+- Added optional Pillow-based local image loading for PNG, JPEG and WEBP, with symlink rejection and byte/pixel/dimension limits.
+- Added in-memory JPEG normalization with EXIF/source metadata removal.
+- Added loopback-only llama.cpp multimodal adapter using image data URIs, without tools, proxies or redirects.
+- Added `VisionService` and `HEARuntime.analyze_image_file()` with untrusted result marking and metadata-only runtime events.
+- Added `vision-image` optional dependency; Pillow is not a core dependency and is not vendored.
+- No remote image fetch, network endpoint, webcam capture, image persistence, automatic memory write or external action is enabled.
+- Added image loader, transport, endpoint policy and runtime integration tests.
+
+
+## 1.4.0 — GS & Avatar Core
+- Added renderer-neutral EFES-to-expression mapping with bounded blend-shape channels and head-pose metadata.
+- Added exponential smoothing with configurable time constant and per-second rate limit.
+- Added explicit viseme cue timelines and numeric mouth-shape mapping.
+- Added versioned JSON avatar frames and atomic local-file backend with size limits, fsync and private file mode.
+- Added runtime avatar service, opt-in module registration and metadata-only events.
+- Added asset catalog requiring a specific manually reviewed license and optional SHA-256 verification.
+- Added a Godot 4.x GDScript reader example for MeshInstance3D blend shapes.
+- No new Python dependency; Godot remains an optional external renderer and was not executed in this build environment.
+- Added avatar mapping, smoothing, viseme, asset, JSON bridge and runtime integration tests.
+
+## 1.3.0 — File-based Speech Pipeline
+- Added a serialized VAD → WAV segment crop → STT → text chat → TTS pipeline for caller-supplied audio files.
+- Added input WAV metadata verification against VAD results, bounded input size/duration/segment count and temporary segment cleanup.
+- Added validated, unique WAV output paths and cleanup for failed or invalid TTS artifacts.
+- Added OUTPUT_READY and PLAYBACK_STARTED turn transitions to distinguish generated audio from actual external playback.
+- Added metadata-only speech pipeline completion events; no transcript, reply text or local path is emitted.
+- Kept microphone capture, background recording, audio streaming and playback out of scope.
+- Added 11 dedicated pipeline integration tests.
+
+## 1.2.0 — Voice Activity & Turn Control
+- Added optional Silero VAD adapter for explicit local WAV input, mono 16-bit PCM at 8 or 16 kHz.
+- Added audio byte/duration/segment limits and validated, non-overlapping sample intervals.
+- Added a deterministic turn-state machine with IDLE, LISTENING, PROCESSING, SPEAKING and INTERRUPTED states.
+- Added bounded transition history and explicit barge-in signaling for host-owned audio players.
+- Integrated optional VAD and turn control into HEARuntime with metadata-only events.
+- VAD tests use synthetic WAVs and a stub Silero module; no live microphone, real model or audio playback is tested.
+
+## 1.1.0 — Local Speech I/O
+- Added file-based whisper.cpp STT and OHF-Voice Piper TTS adapters using argument arrays and `shell=False`.
+- Added bounded audio/text sizes, process timeouts, explicit local model paths and validated WAV output.
+- Added runtime STT/TTS dependency injection and metadata-only transcription/synthesis events.
+- Added synthetic executable tests for argument handling, missing files, malformed output, limits and overwrite refusal.
+- No microphone capture, VAD, streaming, wake-word, diarization, playback, external network or model downloads are enabled.
+- No speech engine or model/voice asset is bundled; review upstream engine and per-model licenses.
+
+## 1.0.0 — Integrated Runtime
+- Added `HEARuntime` facade coordinating host lifecycle, module readiness, local LLM/chat, encrypted memory, EFES, ACP and technical identity.
+- Added metadata-only runtime events for chat, EFES, ACP and identity; event delivery is best-effort after committed operations.
+- Added explicit opt-in for chat memory retrieval and EFES numerical-state persistence; no transcript auto-save.
+- Added runtime feature flags, health surface and local text-only `hea-runtime` CLI.
+- Added integration matrix, runtime guide and 223-test verification report.
+- Module entries are same-process readiness markers, not OS isolation; ACP remains caller-driven and no external action tools are enabled.
+- No real model/hardware integration or installation on target Arch laptop is claimed.
+
+## 0.9.0 — Evidence-based Identity
+- Added a technical self-profile with claim types for capabilities, limitations, configuration and observed operational patterns.
+- Added immutable evidence references to exact encrypted memory record versions.
+- Added minimum support-count, observation-span, confidence and contradiction checks.
+- Added versioned submit, revise, merge, retire and reload operations.
+- Added encrypted autobiographical storage for profile claims; raw evidence text is not copied into the identity profile.
+- Added 28 identity-specific tests for acceptance, rejection, conflicts, recovery and persistence failures.
+- Identity is a technical data model only; no personality, user-attachment or subjective-experience claims are generated.
+
+
+## 0.8.0 — ACP Core (bounded autonomous processing)
+- Added structured candidates with safe identifiers and bounded JSON payloads.
+- Added sealed allowlist of explicitly registered internal operations.
+- Added deterministic scoring, risk filtering, exact deduplication and topic cooldown.
+- Added per-cycle and in-memory UTC daily step/token/time budgets.
+- Added operation timeout, failure isolation, reserved-budget accounting and IDLE behavior.
+- Added bounded topic/duplicate history and 32 ACP-specific tests.
+
+
+## 0.7.0 — EFES Core (functional affect-state emulation)
+- Added deterministic appraisal mapping from bounded, named numeric signals.
+- Added bounded valence/arousal/dominance vectors and stable time-constant dynamics.
+- Added baseline decay, versioned snapshots and safe event/source identifiers.
+- Added optional encrypted persistence using one versioned internal memory record; no raw event text is stored.
+- Added 25 EFES-specific tests with synthetic signal inputs.
+
+
+## 0.6.0 — Text Chat & Explicit Memory Retrieval
+- Added RAM-only text chat sessions with bounded user/assistant history.
+- Added local LLM integration through the existing tool-free LLM service.
+- Added explicit opt-in lexical memory retrieval; SECRET records are excluded.
+- Marked retrieved memory as untrusted, JSON-encoded context.
+- Added `hea-chat` CLI with `/clear` and `/exit`; no transcript persistence or automatic memory writes.
+- Added 21 chat tests using a deterministic capture backend and synthetic encrypted records.
+
+## 0.5.0 — Encrypted Memory Core
+- Added AES-256-GCM encrypted SQLite memory persistence.
+- Added Argon2id key derivation with bounded, stored KDF parameters.
+- Added random 96-bit nonce reservation registry and authenticated record metadata.
+- Added episodic, semantic, procedural and autobiographical record types.
+- Added append, read, versioned update, history, filtered listing and forget operations.
+- Added encrypted SQLite backup and interactive `hea-memory` commands.
+- Added file permission restrictions, WAL, FULL synchronous mode and recovery-safe transactions.
+- Added 25 dedicated memory tests for passphrase handling, ciphertext tampering, version history, backups, deletion and plaintext leakage.
+- Deletion removes active versions but does not guarantee removal from old backups, snapshots or storage wear-leveling copies.
+
+## 0.4.0 — LLM Integration
+- Added replaceable LLM backend protocol and local-only llama.cpp adapter.
+- Added request/result validation, mock backend, JSON output contracts and benchmark command.
+
+## 0.3.0 — Module Runtime
+- Added explicit module manifests, dependency resolution and lifecycle management.
+
+## 0.2.0 — Security & Contracts
+- Added strict versioned event contracts, default-deny capabilities and hash-chained audit log.
+
+## 0.1.0 — Core Foundation
+- Added deterministic host lifecycle, bounded event bus, TOML configuration and structured logging.

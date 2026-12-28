@@ -1,0 +1,22 @@
+[host]
+name = "HEA"
+shutdown_timeout_seconds = 5.0
+
+[event_bus]
+queue_capacity = 128
+publish_timeout_seconds = 1.0
+
+[logging]
+level = "INFO"
+json = true
+
+[security]
+audit_log_path = "logs/security-audit.jsonl"
+audit_required = true
+
+[llm]
+# The client refuses non-loopback hosts; no cloud LLM endpoints are accepted.
+base_url = "http://127.0.0.1:9931"
+model = "local-model"
+timeout_seconds = 60.0
+max_response_bytes = 1048576

@@ -1,0 +1,69 @@
+# EFES — Especificación
+
+Esta carpeta contiene la especificación conceptual, la investigación y las decisiones de diseño del Emotion and Feeling Emulator System de HEA.
+
+## Documentos vigentes
+
+- **P14-CONCEPTUAL-FINALIZATION.md:** vocabulario, arquitectura híbrida y decisiones conceptuales cerradas.
+- **P15-FUNCTIONAL-CONTRACTS.md:** contratos funcionales y límites entre módulos.
+- **P16-EMOTION-MODELING.md:** perfiles emocionales, coincidencias, episodios y reevaluación.
+- **P17-DISPOSITION-REPRESENTATION.md:** SentimentDisposition y AffectiveRepresentation.
+- **P18-REGULATION-INTEGRATION.md:** regulación, necesidades operativas, moduladores e integración.
+- **P19-IMPLEMENTATION-READINESS.md:** orden de implementación y matriz de pruebas.
+- **DECISIONS.md:** decisiones aceptadas vigentes.
+- **OPEN-QUESTIONS.md:** asuntos que aún requieren medición, benchmark o decisión de despliegue.
+- **PROPOSED-DECISIONS.md:** historial de propuestas P-ADR-011–019, ya promovidas a decisiones.
+- **RESEARCH-BASELINE.md:** base bibliográfica y fuentes revisadas.
+- **RESEARCH-REVIEW-P12.md:** revisión científica de P12 y protocolo por niveles.
+- **DATASET-REGISTER-P12.md:** GoEmotions, EmoBank, MELD e IEMOCAP y sus límites de uso/licencia.
+- **EFES-v0.1.md / MODEL-FOUNDATION-v0.1.md:** fundamentos conceptuales e históricos previos; leer junto con P14–P19.
+- **CHANGELOG.md:** historial de la especificación.
+
+## Implementación existente — HEA 1.20.0
+
+- **P0–P1:** contratos, evidencia, Appraisal Engine y UNKNOWN.
+- **P2–P3:** EmotionEpisode y EmotionGraph.
+- **P4:** Core Affect y Mood Dynamics.
+- **P5–P6:** tendencias motivacionales y arbitraje.
+- **P7–P8:** Proposal Review Inbox e integración controlada con Host.
+- **P9:** evaluación sintética.
+- **P10:** persistencia cifrada allowlisted.
+- **P11:** concurrencia y stress verification.
+- **P12:** revisión científica y protocolo A/B/C; no se ejecutó benchmark público ni estudio humano.
+- **P13:** frontera de autorización/ejecución propiedad del Host, solo con handlers confiables registrados.
+- **I1:** contratos ProfileDefinition / EmotionProfile, condiciones declarativas, EvidencePolicy, ProfileMatch, validadores y catálogo acotado.
+
+## Estado de P14–P19
+
+| Fase | Resultado | Naturaleza |
+|---|---|---|
+| P14 | Cerrada | Decisiones conceptuales |
+| P15 | Cerrada | Contratos funcionales |
+| P16 | Cerrada | Diseño del modelado emocional |
+| P17 | Cerrada | Disposiciones y representación integrada |
+| P18 | Cerrada | Regulación e integración |
+| P19 | Cerrada | Preparación para implementación |
+
+P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior comenzó con I1, incluida en HEA 1.20.0.
+
+## Siguiente fase de implementación
+
+P19 recomienda implementar por incrementos pequeños:
+
+1. Contratos y validadores EmotionProfile — I1 implementado en HEA 1.20.0.
+2. EmotionProfileEngine — siguiente incremento I2.
+3. EpisodeManager.
+4. SentimentDisposition.
+5. AffectiveRepresentation.
+6. RegulationEngine.
+7. OperationalNeed providers.
+8. Integración, persistencia opt-in y regresión.
+
+Cada incremento requiere tests y documentación antes de continuar. El LLM no sustituye estos motores ni es la fuente de verdad afectiva.
+
+## Límites permanentes
+
+EFES representa variables y procesos computacionales. No afirma experiencia subjetiva, conciencia ni sentimientos reales; no diagnostica ni infiere estados privados de personas; no convierte telemetría en fisiología; no concede permisos ni ejecuta acciones. El Host conserva autoridad sobre ciclo de vida, memoria, seguridad y presupuestos.
+
+- **P14-P19-VERIFICATION.md:** informe de cierre y verificación de la preparación para implementación.
+- **docs/EFES-PROFILES.md:** API de contratos I1; matriz y verificación de release en docs/INTEGRATION-MATRIX-v1.20.md y docs/VERIFICATION-v1.20.md.

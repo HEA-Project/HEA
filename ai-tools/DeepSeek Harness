@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# Start DeepSeek Harness for Linux
+npx @deepseek-ai/dsh web

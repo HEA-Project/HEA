@@ -1,0 +1,3 @@
+#!/bin/bash
+
+npx @wonderwhy-er/desktop-commander@latest remote

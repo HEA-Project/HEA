@@ -1,0 +1,71 @@
+{
+  "duration_seconds": 0.013737,
+  "evaluation": "EFES deterministic synthetic regression matrix",
+  "executed_at": "2026-12-28T02:53:45.836698+00:00",
+  "limitations": [
+    "synthetic software tests are not empirical psychological validation",
+    "the report does not measure human emotion or subjective experience",
+    "configured coefficients remain engineering parameters, not biological constants"
+  ],
+  "phase": "P9",
+  "platform": "Linux-7.3.10-arch1-1-x86_64-with-glibc2.44",
+  "python_version": "3.14.10",
+  "release": "1.19.0",
+  "report_schema": "hea.efes.synthetic-evaluation.v1",
+  "scenarios": [
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_acknowledgement_is_review_metadata_not_action_permission",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_axis_parameter_ablation_does_not_cross_couple",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_end_to_end_synthetic_pipeline_is_repeatable",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_graph_snapshots_preserve_concurrent_episodes_immutably",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_missing_appraisal_data_remains_unknown",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_mood_response_is_monotonic_toward_a_fixed_target",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_mood_state_remains_bounded_under_alternating_extreme_inputs",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_motivational_tendency_ttl_is_enforced_at_exact_expiry",
+      "status": "passed"
+    },
+    {
+      "id": "test_efes_evaluation.EFESSyntheticEvaluationTests.test_unknown_affect_does_not_fabricate_neutral_mood",
+      "status": "passed"
+    }
+  ],
+  "scope": [
+    "deterministic behavior for fixed synthetic inputs",
+    "UNKNOWN propagation without fabricated neutral values",
+    "immutable graph snapshots with concurrent episodes",
+    "bounded mood response under monotonic and alternating inputs",
+    "single-axis parameter ablation without cross-axis coupling",
+    "motivational proposal TTL and review-only semantics"
+  ],
+  "status": "passed",
+  "summary": {
+    "errors": 0,
+    "expected_failures": 0,
+    "failures": 0,
+    "passed": 9,
+    "skipped": 0,
+    "total": 9,
+    "unexpected_successes": 0
+  }
+}

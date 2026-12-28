@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.coverage
+logs/*.jsonl
+build/
+dist/
+
+# Encrypted memory databases, WAL sidecars and backups
+*.sqlite
+*.sqlite3
+*.db
+*-wal
+*-shm
+*.memory-backup
+# Secrets and local key material
+*.key
+*.secret
+.env
+.env.*
