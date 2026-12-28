@@ -25,7 +25,7 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 |---|---|---|
 | FC4-01 | Base model and technical selection | Qwen3-8B-Base selected; public Apache-2.0 model |
 | FC4-02 | Three-teacher roles and schemas | Specification completed |
-| FC4-03 | Dataset engineering and teacher protocol | Validation/build pipeline implemented; local teacher models selected; runner and pilot corpus pending |
+| FC4-03 | Local teacher execution and dataset engineering | Implemented and verified (1,124 tests); inference and human review still pending |
 | FC4-04 | Colab T4 QLoRA pipeline | Script and notebook prepared; no training run |
 | FC4-05 | GGUF Q4_K_M export | Export script prepared; no model exported |
 | FC4-06 | HEA integration | Base completion adapter and bounded decision proposal layer implemented; real model and full scheduler integration pending |
@@ -33,7 +33,9 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 ## Documents
 
 - FC4-02-TEACHER-SYSTEM-v0.1.md
-- FC4-03-DATASET-ENGINEERING-v0.1.md
+- FC4-03-DATASET-ENGINEERING-v0.1.md (historical baseline)
+- FC4-03-TEACHER-EXECUTION-v0.2.md
+- FC4-03-VERIFICATION-v0.2.md
 - FC4-04-QLORA-TRAINING-v0.1.md
 - FC4-05-GGUF-EXPORT-v0.1.md
 - FC4-06-HEA-INTEGRATION-v0.1.md
@@ -42,15 +44,22 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 
 ## Tools
 
+- scripts/fine_c4/create_colab_bundle.py — create a clean Colab source ZIP
+- scripts/fine_c4/run_teachers.py — sequential local Teacher A/B/C inference in 4-bit NF4
+- scripts/fine_c4/prepare_rights_review.py — candidate report and fail-closed rights template
+- scripts/fine_c4/finalize_candidates.py — explicit responsible-adult rights decisions
+- scripts/fine_c4/select_accepted.py — critic/adjudicator and deterministic acceptance gate
 - scripts/fine_c4/validate_dataset.py — schema, provenance, hash and semantic validation
 - scripts/fine_c4/build_sft_dataset.py — scenario-grouped prompt-completion dataset generation
 - scripts/fine_c4/train_qlora.py — QLoRA training script for Colab T4
 - scripts/fine_c4/export_gguf.py — base Q4_K_M + adapter GGUF export
 - spec/Fine-C4/prompts/ — versioned Generator, Critic and Adjudicator prompts
-- notebooks/Fine-C4/FC4-04-QLoRA-T4.ipynb — controlled training notebook
+- notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb — local teacher and pilot-dataset notebook
+- notebooks/Fine-C4/FC4-04-QLoRA-T4.ipynb — controlled QLoRA training notebook
+- spec/Fine-C4/scenarios/scenarios-v0.1.jsonl — 30 simulated pilot scenarios
 - src/hea/llm/completion_backend.py — loopback-only raw completion adapter for a Base model
 - src/hea/autonomy/decision.py — typed, validated non-executable decision proposal
 
 ## Completion rule
 
-A milestone is not complete merely because a script or document exists. Actual provider outputs, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.
+A milestone is not complete merely because a script or document exists. Actual teacher inference outputs, completed human rights reviews, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.

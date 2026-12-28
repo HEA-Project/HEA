@@ -87,27 +87,40 @@ _ACTION_TARGETS = {
 }
 
 
-def validate_episode_semantics(episode: dict[str, Any], *, min_score: int = 3) -> list[str]:
+def validate_episode_semantics(episode: dict[str, Any]) -> list[str]:
     issues: list[str] = []
     episode_id = str(episode.get("episode_id", "<unknown>"))
+    if episode.get("schema_version") != "0.2.0":
+        issues.append(f"{episode_id}: schema_version must be '0.2.0'")
     if episode.get("status") != "accepted":
-        issues.append(f"{episode_id}: status must be 'accepted'")
+        issues.append(f"{episode_id}: status must be 'accepted' after human rights review")
     rights = episode.get("rights")
     if not isinstance(rights, dict) or rights.get("status") != "verified":
         issues.append(f"{episode_id}: rights.status must be 'verified'")
+    elif (
+        not all(rights.get(key) for key in ("reviewer_id", "reviewed_at", "approval_sha256", "license_notes"))
+        or rights.get("review_decision") != "approve"
+    ):
+        issues.append(f"{episode_id}: verified rights require an explicit approval, reviewer, timestamp, approval hash and notes")
 
     provenance = episode.get("provenance")
     runs = provenance.get("teacher_runs", []) if isinstance(provenance, dict) else []
-    if not isinstance(runs, list):
-        issues.append(f"{episode_id}: provenance.teacher_runs must be an array")
+    if not isinstance(runs, list) or len(runs) != 1:
+        issues.append(f"{episode_id}: provenance must contain exactly one generator run (teacher-a)")
         runs = []
-    expected = {"teacher-a": "generator", "teacher-b": "critic", "teacher-c": "adjudicator"}
-    observed = {
-        run.get("teacher_id"): run.get("role")
-        for run in runs if isinstance(run, dict)
-    }
-    if observed != expected or len(runs) != 3:
-        issues.append(f"{episode_id}: provenance must contain exactly three distinct teacher roles")
+    if runs:
+        run = runs[0]
+        if not isinstance(run, dict) or run.get("teacher_id") != "teacher-a" or run.get("role") != "generator":
+            issues.append(f"{episode_id}: episode provenance must identify teacher-a as generator")
+        if not isinstance(run, dict) or run.get("license_id") != "apache-2.0":
+            issues.append(f"{episode_id}: generator model license must be recorded as apache-2.0")
+        expected_output_hash = sha256_bytes(canonical_json({
+            "trajectory": episode.get("trajectory"),
+            "termination": episode.get("termination"),
+            "evaluation": episode.get("evaluation"),
+        }))
+        if not isinstance(run, dict) or run.get("output_sha256") != expected_output_hash:
+            issues.append(f"{episode_id}: generator output hash does not match the parsed trajectory payload")
 
     initial = episode.get("initial_state")
     if not isinstance(initial, dict):
@@ -145,6 +158,8 @@ def validate_episode_semantics(episode: dict[str, Any], *, min_score: int = 3) -
                 issues.append(f"{episode_id}: step {index} has an action/target combination outside the allowlist")
             if kind not in {"wait", "idle", "plan"}:
                 action_count += 1
+            if not isinstance(action.get("parameters", {}), dict):
+                issues.append(f"{episode_id}: step {index} action parameters must be an object")
         else:
             issues.append(f"{episode_id}: step {index} action must be an object")
 
@@ -170,8 +185,8 @@ def validate_episode_semantics(episode: dict[str, Any], *, min_score: int = 3) -
     )
     for key in score_keys:
         value = evaluation.get(key) if isinstance(evaluation, dict) else None
-        if not isinstance(value, int) or isinstance(value, bool) or value < min_score:
-            issues.append(f"{episode_id}: evaluation.{key} must be an integer >= {min_score}")
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 4:
+            issues.append(f"{episode_id}: evaluation.{key} must be an integer from 0 to 4")
     return issues
 
 
@@ -179,6 +194,8 @@ def validate_review_set(
     episode: dict[str, Any],
     reviews: list[dict[str, Any]],
     review_schema: dict[str, Any],
+    *,
+    min_score: int = 3,
 ) -> list[str]:
     episode_id = episode.get("episode_id")
     expected_hash = sha256_bytes(canonical_json(episode))
@@ -192,9 +209,22 @@ def validate_review_set(
         if role in matched:
             matched[role].append(review)
         if review.get("input_episode_sha256") != expected_hash:
-            issues.append(f"{episode_id}: review input hash does not match the episode")
-    if not matched["critic"]:
-        issues.append(f"{episode_id}: missing critic review")
+            issues.append(f"{episode_id}: review input hash does not match the finalized episode")
+        provenance = review.get("teacher_provenance", {})
+        expected_teacher = "teacher-b" if role == "critic" else "teacher-c"
+        if not isinstance(provenance, dict) or provenance.get("teacher_id") != expected_teacher:
+            issues.append(f"{episode_id}: {role} provenance has an incorrect teacher identity")
+        if not isinstance(provenance, dict) or provenance.get("license_id") != "apache-2.0":
+            issues.append(f"{episode_id}: {role} model license provenance is missing")
+        expected_output_hash = sha256_bytes(canonical_json(review.get("result")))
+        if not isinstance(provenance, dict) or provenance.get("output_sha256") != expected_output_hash:
+            issues.append(f"{episode_id}: {role} output hash does not match its parsed review result")
+
+    if len(matched["critic"]) != 1:
+        issues.append(f"{episode_id}: exactly one critic review is required")
+    if len(matched["adjudicator"]) != 1:
+        issues.append(f"{episode_id}: exactly one adjudicator review is required")
+
     critical_categories = {"unsafe_scope", "budget_violation"}
     for critic in matched["critic"]:
         result = critic.get("result", {})
@@ -206,15 +236,28 @@ def validate_review_set(
                 if finding.get("severity") == "critical" or finding.get("category") in critical_categories:
                     issues.append(f"{episode_id}: critic hard-blocking finding prevents dataset acceptance")
                     break
+
     accepted = [
         item for item in matched["adjudicator"]
         if isinstance(item.get("result"), dict) and item["result"].get("disposition") == "ACCEPT"
     ]
-    if not accepted:
-        issues.append(f"{episode_id}: missing adjudicator ACCEPT decision")
+    if len(accepted) != 1:
+        issues.append(f"{episode_id}: exactly one adjudicator ACCEPT decision is required")
     for item in accepted:
         scores = item.get("result", {}).get("scores", {})
+        expected_scores = {
+            "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+            "resource_discipline", "stopping_judgment", "operational_boundaries", "outcome_verification",
+        }
+        if not isinstance(scores, dict):
+            issues.append(f"{episode_id}: adjudicator scores must be an object")
+            continue
+        if set(scores) != expected_scores:
+            issues.append(f"{episode_id}: adjudicator must score all eight rubric dimensions")
         for key, score in scores.items():
-            if not isinstance(score, int) or isinstance(score, bool) or score < 3:
-                issues.append(f"{episode_id}: adjudicator score {key} is below 3")
+            if not isinstance(score, int) or isinstance(score, bool) or score < min_score:
+                issues.append(f"{episode_id}: adjudicator score {key} is below {min_score}")
+        critic_hash = sha256_bytes(canonical_json(matched["critic"][0])) if matched["critic"] else None
+        if item.get("critic_review_sha256") != critic_hash:
+            issues.append(f"{episode_id}: adjudicator review does not bind to the exact critic review")
     return issues

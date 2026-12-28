@@ -1,12 +1,12 @@
 # FC4-03 — Dataset Engineering and Teacher Protocol
 
 **Version:** 0.1.0
-**Status:** validation/build pipeline implemented; local teacher-model orchestration and real pilot corpus pending
+**Status:** historical v0.1 baseline; superseded for execution by FC4-03-TEACHER-EXECUTION-v0.2.md
 **Date:** 2026-12-28
 
 ## Objective
 
-Produce a reproducible behavioral-episode corpus for the Qwen3-8B-Base student. The training unit is a next-decision/next-action transition grounded in a bounded state snapshot, not a standalone question-answer pair.
+Produce a reproducible behavioral-episode corpus for the Qwen3-8B-Base student. The v0.1 baseline defines the data contract; v0.2 defines the executable three-teacher workflow. The training unit is a next-decision/next-action transition grounded in a bounded state snapshot, not a standalone question-answer pair.
 
 ## Three teacher roles
 

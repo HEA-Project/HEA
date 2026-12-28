@@ -5,3 +5,4 @@ accelerate>=1.2,<2
 bitsandbytes>=0.45,<1
 safetensors>=0.4,<1
 huggingface_hub>=0.27,<2
+jsonschema>=4.20,<5

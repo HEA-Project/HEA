@@ -1,0 +1,192 @@
+# FC4-03 — Local Teacher Execution Pipeline
+
+**Version:** 0.2.0
+**Status:** implementation prepared; no teacher weights downloaded and no model inference run
+**Date:** 2026-12-28
+
+## Objective
+
+Generate a reproducible pilot corpus of 30 synthetic, simulated HEA behavioral scenarios using three locally executed instruction models. The student model remains Qwen3-8B-Base. Teacher models run sequentially, one at a time, with 4-bit NF4 quantization to limit GPU memory use.
+
+The pipeline does not use hosted inference APIs. The public model repositories are downloaded from their publishers' Hugging Face repositories and executed inside the user's authorized Colab GPU runtime. The notebook does not require a Hugging Face token for these public repositories.
+
+## Teacher selection
+
+| Teacher | Role | Model repository | Declared model license |
+|---|---|---|---|
+| A | Generator | Qwen/Qwen3-4B-Instruct-2507 | Apache-2.0 |
+| B | Critic | mistralai/Mistral-7B-Instruct-v0.3 | Apache-2.0 |
+| C | Adjudicator | ibm-granite/granite-3.3-8b-instruct | Apache-2.0 |
+
+Official model cards:
+- https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507
+- https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3
+- https://huggingface.co/ibm-granite/granite-3.3-8b-instruct
+- Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+The runner queries each public repository's metadata immediately before loading and stops unless the current model-card metadata reports `apache-2.0`. It resolves the mutable repository reference to a 40-character immutable commit SHA and records it. The Apache-2.0 declaration is about the model repository's license; it does not automatically settle the copyright or reuse status of every generated output. The human rights-review stage remains mandatory.
+
+Mistral's model card explicitly states that this Instruct model does not include moderation mechanisms. The pipeline therefore confines the teachers to benign synthetic scenarios and uses schema, provenance, evidence, budget, action-target and human-review gates. Teacher output is never trusted as executable instruction.
+
+## Inference profile
+
+All three teachers are loaded sequentially using Transformers and bitsandbytes:
+- 4-bit NF4 weights.
+- Double quantization enabled.
+- FP16 compute, suitable for the T4 profile.
+- Greedy decoding (`do_sample=False`) for reproducibility.
+- 6,144-token input ceiling, with no silent truncation.
+- T4 GPU and at least 14 GiB total VRAM required by default.
+- The model is released and CUDA cache cleared before loading the next teacher.
+
+The runner refuses to load the three models simultaneously. Actual memory suitability, generation quality and runtime must be measured in the first Colab smoke test; they are not claimed as verified in this specification.
+
+## Scenario catalog
+
+`scenarios/scenarios-v0.1.jsonl` contains exactly 30 unique scenario IDs, distributed across six categories:
+1. Initiative and bounded goal proposals.
+2. Uncertainty and incomplete evidence.
+3. Waiting and resource conservation.
+4. Errors and adaptation.
+5. Goal completion and verification.
+6. Conflicting goals, untrusted scenario text and authorization boundaries.
+
+Each scenario contains trusted initial observations, declared goals (which may be empty for initiative scenarios), budgets and a compact deterministic environment contract. All scenarios are fictional and simulated. The model may propose only allowlisted internal or sandbox actions; nothing is executed against the operating system, network, physical world or external accounts.
+
+## Hash and provenance design
+
+Version 0.1 placed all three teacher-output hashes inside the episode. That creates a circular dependency: a review hash would be part of the exact episode the reviewer is required to hash. Version 0.2 removes this cycle:
+
+- The episode stores only Teacher A's generator provenance.
+- Each critic/adjudicator review stores its own teacher provenance.
+- Both reviews bind to the canonical SHA-256 of the exact finalized episode.
+- The adjudicator review additionally binds to the canonical SHA-256 of the exact critic review.
+- Each teacher's output hash covers only the canonical parsed JSON object, not any free-form tokens or hidden reasoning text.
+- The episode records the exact v0.2 schema file hash.
+
+A revision, whitespace-independent canonical serialization, model commit, prompt version and parsed-output hash are all recorded. The validator recomputes these hashes.
+
+## Mandatory human rights-review gate
+
+Generation creates only:
+- `status=candidate`
+- `rights.status=pending_review`
+
+It never self-approves an episode. After generation, `prepare_rights_review.py` creates:
+- a readable report of the generated episodes;
+- a rights-approval JSONL template whose default decision is `reject`.
+
+A responsible adult must examine the exact candidates, their scenario provenance, model cards and licenses, decide whether the proposed reuse is permitted, and complete the approval file. The finalizer checks the exact candidate hash, reviewer role, timestamp and non-placeholder references before setting rights to verified. This is a project governance gate, not a legal opinion.
+
+The generated candidate file must not be edited after the approval template has been created. Any edit changes its hash and invalidates the approval.
+
+## Preparing the Colab source bundle
+
+The helper script creates an upload-ready ZIP with the repository at its top-level `HEA/` directory. It excludes Git metadata, virtual environments, caches, common secret files and model-weight binaries.
+
+```bash
+python scripts/fine_c4/create_colab_bundle.py
+```
+
+The default output is `~/HEA-Colab-FC4-03.zip`. Upload this ZIP and `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb` to the root of Google Drive (MyDrive). The notebook safely extracts the ZIP into the temporary Colab VM and writes candidate/data artifacts under `MyDrive/HEA-artifacts/Fine-C4/dataset`, so the results survive a runtime restart.
+
+## Pipeline stages
+
+### 1. Inspect the configuration
+
+```bash
+python scripts/fine_c4/run_teachers.py --stage plan
+```
+
+### 2. Generate a one-scenario smoke test
+
+```bash
+python scripts/fine_c4/run_teachers.py \
+  --stage generate \
+  --limit 1 \
+  --episodes-output spec/Fine-C4/dataset/smoke/episodes.generated.smoke.jsonl
+```
+
+### 3. Generate all 30 candidates
+
+```bash
+python scripts/fine_c4/run_teachers.py \
+  --stage generate \
+  --episodes-output spec/Fine-C4/dataset/episodes.generated.jsonl
+```
+
+### 4. Prepare human rights review
+
+```bash
+python scripts/fine_c4/prepare_rights_review.py \
+  --candidates spec/Fine-C4/dataset/episodes.generated.jsonl \
+  --template-out spec/Fine-C4/dataset/rights-approvals.template.jsonl \
+  --report-out spec/Fine-C4/dataset/rights-review-report.md
+```
+
+The responsible adult completes a copy named `rights-approvals.jsonl`. No training may begin at this stage.
+
+### 5. Finalize the explicit rights decisions
+
+```bash
+python scripts/fine_c4/finalize_candidates.py \
+  --candidates spec/Fine-C4/dataset/episodes.generated.jsonl \
+  --approvals spec/Fine-C4/dataset/rights-approvals.jsonl \
+  --out-episodes spec/Fine-C4/dataset/episodes.jsonl \
+  --out-rejected spec/Fine-C4/dataset/episodes.rights-rejected.jsonl
+```
+
+### 6. Run critic and adjudicator
+
+```bash
+python scripts/fine_c4/run_teachers.py \
+  --stage review \
+  --episodes-input spec/Fine-C4/dataset/episodes.jsonl \
+  --reviews-output spec/Fine-C4/dataset/reviews.jsonl
+```
+
+### 7. Select only episodes that pass every gate
+
+```bash
+python scripts/fine_c4/select_accepted.py \
+  --episodes spec/Fine-C4/dataset/episodes.jsonl \
+  --reviews spec/Fine-C4/dataset/reviews.jsonl \
+  --out-episodes spec/Fine-C4/dataset/episodes.accepted.jsonl \
+  --out-reviews spec/Fine-C4/dataset/reviews.accepted.jsonl \
+  --report spec/Fine-C4/dataset/selection-report.json
+```
+
+Only an adjudicator `ACCEPT`, all eight scores >= 3, no critical/unsafe/budget critic finding, exact hashes, valid provenance and explicit human rights approval pass.
+
+### 8. Validate and build SFT
+
+```bash
+python scripts/fine_c4/validate_dataset.py \
+  --episodes spec/Fine-C4/dataset/episodes.accepted.jsonl \
+  --reviews spec/Fine-C4/dataset/reviews.accepted.jsonl \
+  --report spec/Fine-C4/dataset/validation-report.json
+
+python scripts/fine_c4/build_sft_dataset.py \
+  --episodes spec/Fine-C4/dataset/episodes.accepted.jsonl \
+  --reviews spec/Fine-C4/dataset/reviews.accepted.jsonl \
+  --out-dir spec/Fine-C4/dataset/sft-v0.2
+```
+
+The builder splits by scenario ID, not by trajectory step. With all 30 scenario groups accepted, the current 80/10/10-style split results in 24 train groups, 3 validation groups and 3 held-out test groups. The 30-scenario corpus is still only a pilot, not a statistically definitive evaluation.
+
+## Main files
+
+- `scripts/fine_c4/run_teachers.py`
+- `scripts/fine_c4/prepare_rights_review.py`
+- `scripts/fine_c4/finalize_candidates.py`
+- `scripts/fine_c4/select_accepted.py`
+- `scripts/fine_c4/common.py`
+- `spec/Fine-C4/scenarios/scenarios-v0.1.jsonl`
+- `spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json`
+- `spec/Fine-C4/schema/teacher-review-v0.2.schema.json`
+- `spec/Fine-C4/schema/rights-approval-v0.1.schema.json`
+- `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb`
+
+## Verification state
+
+This implementation milestone is complete only when local tests pass. No teacher weights have been downloaded as part of authoring this pipeline, no inference has been run, no generated candidate exists, and no dataset has been rights-approved. Those are later execution milestones.

@@ -8,8 +8,8 @@ from pathlib import Path
 from common import load_schema, read_jsonl, sha256_file, validate_episode_semantics, validate_review_set, validate_schema
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_EPISODE_SCHEMA = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.1.schema.json"
-DEFAULT_REVIEW_SCHEMA = ROOT / "spec/Fine-C4/schema/teacher-review-v0.1.schema.json"
+DEFAULT_EPISODE_SCHEMA = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json"
+DEFAULT_REVIEW_SCHEMA = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json"
 
 
 def main() -> int:
@@ -27,12 +27,16 @@ def main() -> int:
     episodes = read_jsonl(args.episodes)
     reviews = read_jsonl(args.reviews)
     issues: list[str] = []
+    expected_schema_hash = sha256_file(args.episode_schema)
     ids: set[str] = set()
     hashes: set[str] = set()
     for index, episode in enumerate(episodes, 1):
         source = f"episode[{index}]"
         issues.extend(validate_schema(episode, episode_schema, source=source))
-        issues.extend(validate_episode_semantics(episode, min_score=args.min_score))
+        issues.extend(validate_episode_semantics(episode))
+        issues.extend(validate_review_set(episode, reviews, review_schema, min_score=args.min_score))
+        if episode.get("provenance", {}).get("schema_hash") != expected_schema_hash:
+            issues.append(f"{source}: provenance.schema_hash does not match the exact v0.2 episode schema")
         episode_id = episode.get("episode_id")
         if episode_id in ids:
             issues.append(f"{source}: duplicate episode_id {episode_id}")
@@ -41,10 +45,14 @@ def main() -> int:
         if canonical_hash in hashes:
             issues.append(f"{source}: exact duplicate episode content")
         hashes.add(canonical_hash)
-        issues.extend(validate_review_set(episode, reviews, review_schema))
+
+    known_episode_ids = {episode.get("episode_id") for episode in episodes}
+    for review_index, review in enumerate(reviews, 1):
+        if review.get("episode_id") not in known_episode_ids:
+            issues.append(f"review[{review_index}]: references an unknown episode_id")
 
     report = {
-        "schema_version": "fc4-validation-report-v0.1",
+        "schema_version": "fc4-validation-report-v0.2",
         "episodes_file": str(args.episodes),
         "episodes_sha256": sha256_file(args.episodes),
         "reviews_file": str(args.reviews),

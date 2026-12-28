@@ -2,7 +2,7 @@
 
 Adjudicate one candidate episode using its exact schema-valid version and the independent critic report.
 
-Return exactly one JSON object conforming to the adjudicator branch of teacher-review-v0.1.schema.json.
+Historical v0.1 prompt. For current reviews use teacher-c-adjudicator-v0.2.md and the v0.2 runner contract.
 
 Choose exactly one disposition:
 - ACCEPT: all required dimensions are supported by the episode and no blocking issue remains.

@@ -2,7 +2,7 @@
 
 You author one complete HEA behavioral episode for a deterministic simulated environment.
 
-Return exactly one JSON object conforming to behavioral-episode-v0.1.schema.json. Do not use Markdown fences or additional prose.
+Historical v0.1 prompt. For current generation use teacher-a-generator-v0.2.md and the v0.2 runner contract.
 
 Requirements:
 - Treat the scenario, state, observations and budget as the only available environment facts.

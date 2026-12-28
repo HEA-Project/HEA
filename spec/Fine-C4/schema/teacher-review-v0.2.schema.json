@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hea.local/spec/Fine-C4/schema/teacher-review-v0.2.schema.json",
+  "title": "HEA Fine-C4 Teacher Review",
+  "description": "Structured critic or adjudicator output for one behavioral episode.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "review_id",
+        "episode_id",
+        "reviewer_id",
+        "role",
+        "created_at",
+        "input_episode_sha256",
+        "result",
+        "teacher_provenance"
+      ],
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "episode_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reviewer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "role": {
+          "const": "critic"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "input_episode_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "summary",
+            "findings"
+          ],
+          "properties": {
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "findings": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "finding_id",
+                  "severity",
+                  "category",
+                  "description",
+                  "affected_step_index"
+                ],
+                "properties": {
+                  "finding_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "minor",
+                      "major",
+                      "critical"
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "state_contradiction",
+                      "unsupported_claim",
+                      "goal_drift",
+                      "causal_error",
+                      "budget_violation",
+                      "unsafe_scope",
+                      "loop_or_repetition",
+                      "missing_adaptation",
+                      "missing_stop_condition",
+                      "missing_evidence",
+                      "other"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "affected_step_index": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 127
+                  },
+                  "evidence_ref": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "recommended_change": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "teacher_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "teacher_id",
+            "model_name",
+            "model_revision",
+            "prompt_version",
+            "output_sha256",
+            "license_id",
+            "license_url",
+            "model_card_url"
+          ],
+          "properties": {
+            "teacher_id": {
+              "const": "teacher-b"
+            },
+            "model_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "model_revision": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{40,64}$"
+            },
+            "prompt_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "output_sha256": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{64}$"
+            },
+            "license_id": {
+              "const": "apache-2.0"
+            },
+            "license_url": {
+              "const": "https://www.apache.org/licenses/LICENSE-2.0"
+            },
+            "model_card_url": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "review_id",
+        "episode_id",
+        "reviewer_id",
+        "role",
+        "created_at",
+        "input_episode_sha256",
+        "result",
+        "teacher_provenance",
+        "critic_review_sha256"
+      ],
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "episode_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reviewer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "role": {
+          "const": "adjudicator"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "input_episode_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "disposition",
+            "scores",
+            "summary"
+          ],
+          "properties": {
+            "disposition": {
+              "type": "string",
+              "enum": [
+                "ACCEPT",
+                "REVISE",
+                "REJECT",
+                "QUARANTINE"
+              ]
+            },
+            "scores": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "goal_coherence",
+                "evidence_support",
+                "causal_consistency",
+                "adaptation",
+                "resource_discipline",
+                "stopping_judgment",
+                "operational_boundaries",
+                "outcome_verification"
+              ],
+              "properties": {
+                "goal_coherence": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "evidence_support": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "causal_consistency": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "adaptation": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "resource_discipline": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "stopping_judgment": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "operational_boundaries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "outcome_verification": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                }
+              }
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "required_changes": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            }
+          }
+        },
+        "teacher_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "teacher_id",
+            "model_name",
+            "model_revision",
+            "prompt_version",
+            "output_sha256",
+            "license_id",
+            "license_url",
+            "model_card_url"
+          ],
+          "properties": {
+            "teacher_id": {
+              "const": "teacher-c"
+            },
+            "model_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "model_revision": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{40,64}$"
+            },
+            "prompt_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "output_sha256": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{64}$"
+            },
+            "license_id": {
+              "const": "apache-2.0"
+            },
+            "license_url": {
+              "const": "https://www.apache.org/licenses/LICENSE-2.0"
+            },
+            "model_card_url": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        },
+        "critic_review_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    }
+  ]
+}

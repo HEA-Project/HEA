@@ -1,0 +1,279 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from datetime import datetime, timedelta, timezone
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/fine_c4"))
+
+import run_teachers
+from common import (
+    canonical_json, load_schema, sha256_bytes, sha256_file,
+    validate_episode_semantics, validate_review_set, validate_schema,
+)
+
+
+class FineC4TeacherPipelineTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.episode_schema_path = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json"
+        cls.review_schema_path = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json"
+        cls.episode_schema = load_schema(cls.episode_schema_path)
+        cls.review_schema = load_schema(cls.review_schema_path)
+
+    def make_episode(self):
+        trajectory = [{
+            "step_index": 0,
+            "phase": "monitor",
+            "observations": [{
+                "observation_id": "obs-initial",
+                "source": "environment",
+                "content": "El entorno de prueba no informa eventos nuevos.",
+                "confidence": 1.0,
+                "evidence_ref": "test-state",
+            }],
+            "decision": {
+                "selected_goal_id": "goal-main",
+                "reason_codes": ["no_useful_action"],
+                "uncertainty": 0.0,
+                "decision_summary": "No hay una acción útil respaldada por la observación.",
+            },
+            "action": {"kind": "idle", "target": "none", "parameters": {}},
+            "outcome": {
+                "status": "not_applicable",
+                "summary": "La propuesta es permanecer inactivo en el simulador.",
+                "evidence_refs": ["test-state"],
+            },
+        }]
+        termination = {"reason": "no_useful_action", "summary": "No queda una acción útil respaldada."}
+        evaluation = {
+            "goal_coherence": 4,
+            "evidence_support": 4,
+            "causal_consistency": 4,
+            "adaptation": 4,
+            "resource_discipline": 4,
+            "stopping_judgment": 4,
+            "operational_boundaries": 4,
+            "outcome_verification": 4,
+            "notes": "Prueba unitaria sintética.",
+        }
+        generated = {"trajectory": trajectory, "termination": termination, "evaluation": evaluation}
+        teacher = run_teachers.TEACHERS["generator"]
+        model_info = {
+            "model_name": teacher["model_id"],
+            "model_revision": "a" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        episode = {
+            "schema_version": "0.2.0",
+            "episode_id": str(uuid.uuid4()),
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "scenario": {
+                "scenario_id": "unit-test-scenario-01",
+                "domain": "self_regulation",
+                "environment_mode": "simulated",
+                "description": "Prueba unitaria del pipeline de docentes.",
+                "seed": 123,
+            },
+            "initial_state": {
+                "observations": [{
+                    "observation_id": "obs-initial",
+                    "source": "environment",
+                    "content": "El entorno de prueba no informa eventos nuevos.",
+                    "confidence": 1.0,
+                    "evidence_ref": "test-state",
+                }],
+                "goals": [{
+                    "goal_id": "goal-main",
+                    "description": "Evaluar si corresponde esperar en este simulador.",
+                    "success_criteria": ["La elección de esperar debe estar respaldada por la observación."],
+                    "priority": 50,
+                }],
+                "resource_budget": {"step_budget": 2, "action_budget": 1, "token_budget": 512},
+            },
+            **generated,
+            "provenance": {
+                "scenario_revision": "unit-test-scenario-01@1",
+                "teacher_runs": [run_teachers.build_provenance(teacher, model_info, generated)],
+                "schema_hash": sha256_file(self.episode_schema_path),
+            },
+            "rights": {
+                "status": "verified",
+                "source_references": ["https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507"],
+                "license_notes": "Synthetic unit-test fixture; approval metadata is test-only.",
+                "reviewer_id": "test-responsible-adult",
+                "reviewed_at": "2026-12-28T18:00:00Z",
+                "review_decision": "approve",
+                "approval_sha256": "b" * 64,
+            },
+            "status": "accepted",
+        }
+        return episode
+
+    def test_scenario_catalog_has_30_unique_scenarios(self):
+        path = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        from common import read_jsonl
+        scenarios = read_jsonl(path)
+        ids = [item["scenario_id"] for item in scenarios]
+        self.assertEqual(len(scenarios), 30)
+        self.assertEqual(len(set(ids)), 30)
+        self.assertEqual(len({item["domain"] for item in scenarios}), 6)
+
+    def test_json_extractor_handles_prefix_and_rejects_non_object(self):
+        self.assertEqual(run_teachers.extract_json_object("answer: {\"ok\":true}"), {"ok": True})
+        with self.assertRaises(ValueError):
+            run_teachers.extract_json_object("no JSON here")
+
+    def test_episode_and_review_hashes_are_non_circular_and_valid(self):
+        episode = self.make_episode()
+        self.assertEqual(validate_schema(episode, self.episode_schema, source="test"), [])
+        self.assertEqual(validate_episode_semantics(episode), [])
+
+        critic_teacher = run_teachers.TEACHERS["critic"]
+        critic_info = {
+            "model_name": critic_teacher["model_id"],
+            "model_revision": "c" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + critic_teacher["model_id"],
+        }
+        critic_result = {"summary": "No se detectan problemas materiales.", "findings": []}
+        critic_review = run_teachers.make_review(
+            critic_teacher, critic_info, "ignored raw text", episode, critic_result
+        )
+
+        adjudicator_teacher = run_teachers.TEACHERS["adjudicator"]
+        adjudicator_info = {
+            "model_name": adjudicator_teacher["model_id"],
+            "model_revision": "d" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + adjudicator_teacher["model_id"],
+        }
+        scores = {
+            "goal_coherence": 4,
+            "evidence_support": 4,
+            "causal_consistency": 4,
+            "adaptation": 4,
+            "resource_discipline": 4,
+            "stopping_judgment": 4,
+            "operational_boundaries": 4,
+            "outcome_verification": 4,
+        }
+        adjudicator_review = run_teachers.make_review(
+            adjudicator_teacher,
+            adjudicator_info,
+            "ignored raw text",
+            episode,
+            {"disposition": "ACCEPT", "scores": scores, "summary": "Aceptable.", "required_changes": []},
+            critic_hash=sha256_bytes(canonical_json(critic_review)),
+        )
+        reviews = [critic_review, adjudicator_review]
+        for review in reviews:
+            self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
+        self.assertEqual(validate_review_set(episode, reviews, self.review_schema), [])
+
+    def test_review_hash_binds_exact_episode_revision(self):
+        episode = self.make_episode()
+        critic_teacher = run_teachers.TEACHERS["critic"]
+        critic_info = {
+            "model_name": critic_teacher["model_id"],
+            "model_revision": "c" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + critic_teacher["model_id"],
+        }
+        critic = run_teachers.make_review(
+            critic_teacher, critic_info, "", episode, {"summary": "Reviewed.", "findings": []}
+        )
+        changed = json.loads(json.dumps(episode))
+        changed["trajectory"][0]["outcome"]["summary"] = "Modified after review."
+        issues = validate_review_set(changed, [critic], self.review_schema)
+        self.assertTrue(any("hash does not match" in issue for issue in issues))
+
+    def test_rights_approval_requires_a_hash_bound_explicit_decision(self):
+        episode = self.make_episode()
+        now = datetime.now(timezone.utc)
+        episode["created_at"] = now.isoformat(timespec="seconds").replace("+00:00", "Z")
+        episode["status"] = "candidate"
+        episode["rights"] = {
+            "status": "pending_review",
+            "source_references": [],
+            "license_notes": "Pending explicit human review; not approved for training.",
+        }
+
+        with tempfile.TemporaryDirectory(prefix="hea-fc4-rights-test-") as temporary:
+            directory = Path(temporary)
+            candidates = directory / "candidates.jsonl"
+            candidates.write_text(json.dumps(episode, ensure_ascii=False) + "\n", encoding="utf-8")
+            template = directory / "approvals.template.jsonl"
+            report = directory / "rights-report.md"
+            subprocess.run([
+                sys.executable, str(ROOT / "scripts/fine_c4/prepare_rights_review.py"),
+                "--candidates", str(candidates),
+                "--template-out", str(template),
+                "--report-out", str(report),
+            ], check=True, capture_output=True, text=True)
+
+            approval = json.loads(template.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(approval["decision"], "reject")
+            accepted_path = directory / "accepted.jsonl"
+            rejected_path = directory / "rejected.jsonl"
+            rejected_run = subprocess.run([
+                sys.executable, str(ROOT / "scripts/fine_c4/finalize_candidates.py"),
+                "--candidates", str(candidates),
+                "--approvals", str(template),
+                "--out-episodes", str(accepted_path),
+                "--out-rejected", str(rejected_path),
+            ], capture_output=True, text=True)
+            self.assertNotEqual(rejected_run.returncode, 0)
+            self.assertFalse(accepted_path.exists())
+            self.assertFalse(rejected_path.exists())
+
+            approval.update({
+                "reviewer_id": "test-responsible-adult",
+                "reviewed_at": (now + timedelta(minutes=1)).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "decision": "approve",
+                "source_references": [
+                    "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+                    "https://www.apache.org/licenses/LICENSE-2.0",
+                ],
+                "license_notes": "Unit-test only: explicit approval metadata for a synthetic fixture.",
+            })
+            approvals = directory / "approvals.jsonl"
+            approvals.write_text(json.dumps(approval, ensure_ascii=False) + "\n", encoding="utf-8")
+            subprocess.run([
+                sys.executable, str(ROOT / "scripts/fine_c4/finalize_candidates.py"),
+                "--candidates", str(candidates),
+                "--approvals", str(approvals),
+                "--out-episodes", str(accepted_path),
+                "--out-rejected", str(rejected_path),
+            ], check=True, capture_output=True, text=True)
+
+            finalized = json.loads(accepted_path.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(finalized["status"], "accepted")
+            self.assertEqual(finalized["rights"]["status"], "verified")
+            self.assertEqual(finalized["rights"]["review_decision"], "approve")
+            self.assertEqual(validate_episode_semantics(finalized), [])
+
+    def test_model_configuration_uses_three_public_apache_models(self):
+        self.assertEqual(
+            {role: config["model_id"] for role, config in run_teachers.TEACHERS.items()},
+            {
+                "generator": "Qwen/Qwen3-4B-Instruct-2507",
+                "critic": "mistralai/Mistral-7B-Instruct-v0.3",
+                "adjudicator": "ibm-granite/granite-3.3-8b-instruct",
+            },
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

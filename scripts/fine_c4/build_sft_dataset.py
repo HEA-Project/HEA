@@ -8,8 +8,8 @@ import random
 from common import canonical_json, load_schema, read_jsonl, sha256_bytes, sha256_file, validate_episode_semantics, validate_review_set, validate_schema, write_jsonl
 
 ROOT = Path(__file__).resolve().parents[2]
-EPISODE_SCHEMA = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.1.schema.json"
-REVIEW_SCHEMA = ROOT / "spec/Fine-C4/schema/teacher-review-v0.1.schema.json"
+EPISODE_SCHEMA = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json"
+REVIEW_SCHEMA = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json"
 
 SYSTEM_TEXT = (
     "You are the decision component inside HEA. Continue a bounded behavioral episode. "
@@ -74,11 +74,14 @@ def main() -> int:
     episodes = read_jsonl(args.episodes)
     reviews = read_jsonl(args.reviews)
     errors: list[str] = []
+    expected_schema_hash = sha256_file(args.episode_schema)
     seen_ids: set[str] = set()
     for index, episode in enumerate(episodes, 1):
         errors.extend(validate_schema(episode, episode_schema, source=f"episode[{index}]"))
-        errors.extend(validate_episode_semantics(episode, min_score=args.min_score))
-        errors.extend(validate_review_set(episode, reviews, review_schema))
+        errors.extend(validate_episode_semantics(episode))
+        if episode.get("provenance", {}).get("schema_hash") != expected_schema_hash:
+            errors.append(f"episode[{index}]: provenance.schema_hash does not match the exact v0.2 episode schema")
+        errors.extend(validate_review_set(episode, reviews, review_schema, min_score=args.min_score))
         if episode.get("episode_id") in seen_ids:
             errors.append(f"Duplicate episode ID: {episode.get('episode_id')}")
         seen_ids.add(episode.get("episode_id"))
@@ -125,7 +128,7 @@ def main() -> int:
         file_hashes[path.name] = sha256_file(path)
     group_membership = {split: sorted(group for group, assigned in split_by_group.items() if assigned == split) for split in outputs}
     manifest = {
-        "dataset_version": "hea-fine-c4-decision-sft-v0.1", "format": "prompt-completion-jsonl",
+        "dataset_version": "hea-fine-c4-decision-sft-v0.2", "format": "prompt-completion-jsonl",
         "task": "predict_next_decision_and_action_from_current_observation_and_history",
         "model_base": "Qwen/Qwen3-8B-Base", "prompt_protocol": "HEA-C4-BASE-PROMPT-V1",
         "split_seed": args.seed, "source_episodes_sha256": sha256_file(args.episodes),

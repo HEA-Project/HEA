@@ -2,7 +2,7 @@
 
 Review one candidate episode against its exact scenario, initial state, schema and step budget. You are independent of the generator.
 
-Return exactly one JSON object conforming to the critic branch of teacher-review-v0.1.schema.json.
+Historical v0.1 prompt. For current reviews use teacher-b-critic-v0.2.md and the v0.2 runner contract.
 
 Inspect:
 - facts that were not present in the observation at decision time;
