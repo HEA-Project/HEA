@@ -273,6 +273,30 @@ class HEARuntime:
         ))
         return cls(config, llm_backend=backend, **kwargs)
 
+    @classmethod
+    def with_local_base_llm(
+        cls,
+        config: HEAConfig,
+        **kwargs,
+    ) -> "HEARuntime":
+        """Create a runtime for a local base causal LM via llama.cpp /completion.
+
+        This factory is intended for structured HEA controller requests, not
+        interactive chat. The LLM endpoint remains restricted to loopback.
+        """
+        from hea.llm import LlamaCppCompletionBackend, LlamaCppConfig
+
+        if not isinstance(config, HEAConfig):
+            raise TypeError("config must be an HEAConfig")
+        llm_config = config.llm
+        backend = LlamaCppCompletionBackend(LlamaCppConfig(
+            base_url=llm_config.base_url,
+            model=llm_config.model,
+            timeout_seconds=llm_config.timeout_seconds,
+            max_response_bytes=llm_config.max_response_bytes,
+        ))
+        return cls(config, llm_backend=backend, **kwargs)
+
     @property
     def features(self) -> RuntimeFeatures:
         return RuntimeFeatures(

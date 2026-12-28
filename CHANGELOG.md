@@ -1,3 +1,17 @@
+## [1.28.0] — 2026-12-28
+
+### Added
+- Fine-C4 behavioral dataset validation, review provenance checks, grouped train/validation/test splitting and decision/action-only SFT dataset builder.
+- Colab T4 QLoRA training script and notebook for Llama 3.1 8B Base using NF4 and PEFT LoRA.
+- GGUF export wrapper for a Q4_0 base paired with a GGUF F16 LoRA adapter.
+- Loopback llama.cpp raw-completion backend for base causal language models.
+- HEA autonomy decision context/controller returning validated, non-executable decision proposals.
+
+### Notes
+- Fine-C4 provider selection, actual teacher-generated dataset, Colab training, GGUF export and real-model evaluation remain pending external eligibility review and execution.
+- GitHub Models is retired; no API account or provider key is configured.
+- No complete autonomous scheduler loop or free-will claim is introduced by this release.
+
 # HEA change log
 
 ## 1.27.0 — HEA I8 Host Integration

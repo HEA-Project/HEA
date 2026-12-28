@@ -1,0 +1,7 @@
+# Colab supplies a CUDA-enabled PyTorch build; do not replace it blindly with CPU-only wheels.
+transformers>=4.50,<6
+peft>=0.14,<1
+accelerate>=1.2,<2
+bitsandbytes>=0.45,<1
+safetensors>=0.4,<1
+huggingface_hub>=0.27,<2

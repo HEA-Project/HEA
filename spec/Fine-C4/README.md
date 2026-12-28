@@ -1,38 +1,56 @@
-# Fine-C4 — Especificación de la etapa
+# Fine-C4 — Model adaptation stage
 
-**Estado:** FC4-02 especificado; FC4-03 pendiente
-**Versión de especificación:** 0.1.0
-**Fecha:** 2026-12-28
+**HEA release at start:** 1.27.0
+**Specification version:** 0.2.0
+**Date:** 2026-12-28
 
-Fine-C4 prepara el ajuste del núcleo lingüístico de HEA para producir y continuar episodios de comportamiento autónomo dentro de la arquitectura HEA. No pretende convertir HEA en un chatbot convencional.
+Fine-C4 adapts the base language model for the decision component inside HEA. The goal is not to turn HEA into a question-answer chatbot. The training examples are behavioral trajectories and next-decision/next-action transitions grounded in explicit state, observations, goals, budgets and observed outcomes.
 
-## Decisiones vigentes
+The model does not provide autonomy by itself. The HEA runtime supplies scheduling, state continuity, memory, affective/need representations, validation, arbitration and capability boundaries.
 
-- Modelo objetivo seleccionado por el proyecto: **Llama 3.1 8B Base**. La revisión de elegibilidad/licencia y la fijación del identificador y revisión exactos del modelo son una puerta previa a descargar pesos o entrenar.
-- Método previsto: QLoRA. El modelo se cargará en una representación de entrenamiento de 4 bits apropiada para QLoRA (NF4 como configuración inicial a validar), y el resultado de inferencia podrá exportarse a GGUF Q4_0.
-- Los datos se organizan como **episodios de interacción y trayectorias de comportamiento**, no como una colección centrada en pares pregunta-respuesta.
-- El runtime de HEA —scheduler, memoria, EFES, necesidades, regulación, árbitro, Host y límites de ejecución— conserva la responsabilidad de iniciar ciclos, mantener estado y autorizar efectos externos. El ajuste fino no sustituye esos componentes.
-- La autonomía operativa es un objetivo verificable de ingeniería. El ajuste fino por sí solo no demuestra libre albedrío ni experiencia subjetiva.
+## Decisions
 
-## Documentos
+- Base model: Meta Llama 3.1 8B Base, repository meta-llama/Llama-3.1-8B.
+- Fine-tuning: QLoRA over a 4-bit NF4 training representation; export target is a Q4_0 GGUF base paired with a GGUF LoRA adapter.
+- Do not train directly from a Q4_0 GGUF file.
+- Dataset: behavioral episodes, not a Q&A-only corpus.
+- Three distinct roles: Generator, Critic and Adjudicator.
+- The current episode outcome is withheld from the current decision target; it may appear later as observed history.
+- No hidden chain-of-thought transcripts or real personal conversations are required.
+- Model decisions become typed proposals; they do not bypass HEA Host, ACP or P13 execution authorization.
 
-- [FC4-02 — Arquitectura del sistema de profesores](FC4-02-TEACHER-SYSTEM-v0.1.md)
-- [Esquema JSON de episodios de comportamiento](schema/behavioral-episode-v0.1.schema.json)
-- [Esquema JSON de revisiones docentes](schema/teacher-review-v0.1.schema.json)
-- [Verificación de FC4-02](FC4-02-VERIFICATION-v0.1.md)
-- [Ejemplo de episodio](examples/behavioral-episode.example.json)
+## Milestone status
 
-## Orden de trabajo
-
-| Hito | Alcance | Estado |
+| Milestone | Scope | Status |
 |---|---|---|
-| FC4-01 | Selección del modelo y viabilidad técnica | Selección provisional completada; revisión legal pendiente |
-| FC4-02 | Roles docentes, flujo de generación, criterios y contrato de datos | Especificado |
-| FC4-03 | Selección de modelos docentes, fuentes autorizadas y dataset inicial | Pendiente |
-| FC4-04 | Prueba de memoria/QLoRA en entorno Colab | Pendiente |
-| FC4-05 | Entrenamiento, evaluación y exportación | Pendiente |
-| FC4-06 | Integración local con HEA y pruebas de autonomía operativa | Pendiente |
+| FC4-01 | Base model and technical selection | Selected; license/access review pending |
+| FC4-02 | Three-teacher roles and schemas | Specification completed |
+| FC4-03 | Dataset engineering and teacher protocol | Pipeline implemented; actual provider selection and pilot corpus pending |
+| FC4-04 | Colab T4 QLoRA pipeline | Script and notebook prepared; no training run |
+| FC4-05 | GGUF Q4_0 export | Export script prepared; no model exported |
+| FC4-06 | HEA integration | Base completion adapter and bounded decision proposal layer implemented; real model and full scheduler integration pending |
 
-## Reglas de versionado
+## Documents
 
-La especificación y el dataset versionan independientemente del paquete Python HEA. Los cambios de schema que rompan compatibilidad requieren un incremento de versión mayor del schema. No se debe presentar una etapa como implementada hasta que existan artefactos y verificaciones reproducibles.
+- FC4-02-TEACHER-SYSTEM-v0.1.md
+- FC4-03-DATASET-ENGINEERING-v0.1.md
+- FC4-04-QLORA-TRAINING-v0.1.md
+- FC4-05-GGUF-EXPORT-v0.1.md
+- FC4-06-HEA-INTEGRATION-v0.1.md
+- FC4-02-VERIFICATION-v0.1.md
+- FC4-VERIFICATION-v1.28.0.md
+
+## Tools
+
+- scripts/fine_c4/validate_dataset.py — schema, provenance, hash and semantic validation
+- scripts/fine_c4/build_sft_dataset.py — scenario-grouped prompt-completion dataset generation
+- scripts/fine_c4/train_qlora.py — QLoRA training script for Colab T4
+- scripts/fine_c4/export_gguf.py — base Q4_0 + adapter GGUF export
+- spec/Fine-C4/prompts/ — versioned Generator, Critic and Adjudicator prompts
+- notebooks/Fine-C4/FC4-04-QLoRA-T4.ipynb — controlled training notebook
+- src/hea/llm/completion_backend.py — loopback-only raw completion adapter for a Base model
+- src/hea/autonomy/decision.py — typed, validated non-executable decision proposal
+
+## Completion rule
+
+A milestone is not complete merely because a script or document exists. Actual provider outputs, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.

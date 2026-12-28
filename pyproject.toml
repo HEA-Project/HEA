@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hea"
-version = "1.27.0"
+version = "1.28.0"
 description = "HEA local runtime with encrypted memory, bounded affect emulation, avatar controls and local multimodal image input"
 readme = "README.md"
 requires-python = ">=3.11"
