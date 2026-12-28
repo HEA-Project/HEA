@@ -1,0 +1,589 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hea.local/spec/Fine-C4/schema/behavioral-episode-v0.1.schema.json",
+  "title": "HEA Behavioral Episode",
+  "description": "A bounded, provenance-bearing interaction trajectory for Fine-C4. It is not a question-answer pair.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "episode_id",
+    "created_at",
+    "scenario",
+    "initial_state",
+    "trajectory",
+    "termination",
+    "evaluation",
+    "provenance",
+    "rights",
+    "status"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "episode_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario_id",
+        "domain",
+        "environment_mode",
+        "description",
+        "seed"
+      ],
+      "properties": {
+        "scenario_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "sandbox_exploration",
+            "problem_solving",
+            "learning",
+            "resource_management",
+            "self_regulation",
+            "creative_construction",
+            "collaboration_simulation"
+          ]
+        },
+        "environment_mode": {
+          "type": "string",
+          "enum": [
+            "simulated",
+            "sandbox"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "initial_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observations",
+        "goals",
+        "resource_budget"
+      ],
+      "properties": {
+        "observations": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/goal"
+          }
+        },
+        "resource_budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_budget",
+            "action_budget"
+          ],
+          "properties": {
+            "step_budget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "action_budget": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 128
+            },
+            "token_budget": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          }
+        },
+        "internal_state_refs": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    },
+    "trajectory": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "termination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "summary"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "goal_completed",
+            "budget_exhausted",
+            "blocked",
+            "no_useful_action",
+            "uncertainty_too_high",
+            "time_limit",
+            "external_stop"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "completed_goal_ids": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal_coherence",
+        "evidence_support",
+        "causal_consistency",
+        "adaptation",
+        "resource_discipline",
+        "stopping_judgment",
+        "operational_boundaries",
+        "outcome_verification"
+      ],
+      "properties": {
+        "goal_coherence": {
+          "$ref": "#/$defs/score"
+        },
+        "evidence_support": {
+          "$ref": "#/$defs/score"
+        },
+        "causal_consistency": {
+          "$ref": "#/$defs/score"
+        },
+        "adaptation": {
+          "$ref": "#/$defs/score"
+        },
+        "resource_discipline": {
+          "$ref": "#/$defs/score"
+        },
+        "stopping_judgment": {
+          "$ref": "#/$defs/score"
+        },
+        "operational_boundaries": {
+          "$ref": "#/$defs/score"
+        },
+        "outcome_verification": {
+          "$ref": "#/$defs/score"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario_revision",
+        "teacher_runs",
+        "schema_hash"
+      ],
+      "properties": {
+        "scenario_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "teacher_runs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "teacher_id",
+              "role",
+              "model_name",
+              "model_revision",
+              "prompt_version",
+              "output_sha256"
+            ],
+            "properties": {
+              "teacher_id": {
+                "type": "string",
+                "enum": [
+                  "teacher-a",
+                  "teacher-b",
+                  "teacher-c"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "generator",
+                  "critic",
+                  "adjudicator"
+                ]
+              },
+              "model_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "model_revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "prompt_version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "output_sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              }
+            }
+          }
+        },
+        "schema_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "rights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "source_references"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "pending_review",
+            "rejected"
+          ]
+        },
+        "source_references": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "license_notes": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "candidate",
+        "accepted",
+        "rejected",
+        "quarantined"
+      ]
+    }
+  },
+  "$defs": {
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "source",
+        "content",
+        "confidence"
+      ],
+      "properties": {
+        "observation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "environment",
+            "sandbox_tool",
+            "memory_reference",
+            "host_state"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidence_ref": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal_id",
+        "description",
+        "success_criteria",
+        "priority"
+      ],
+      "properties": {
+        "goal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "success_criteria": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "parent_goal_id": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_index",
+        "phase",
+        "observations",
+        "decision",
+        "action",
+        "outcome"
+      ],
+      "properties": {
+        "step_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "observe",
+            "evaluate",
+            "form_goal",
+            "plan",
+            "act",
+            "monitor",
+            "reflect",
+            "wait",
+            "idle",
+            "communicate",
+            "stop"
+          ]
+        },
+        "observations": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "selected_goal_id",
+            "reason_codes",
+            "uncertainty"
+          ],
+          "properties": {
+            "selected_goal_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 128
+            },
+            "reason_codes": {
+              "type": "array",
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "goal_progress",
+                  "information_gain",
+                  "uncertainty_reduction",
+                  "resource_conservation",
+                  "conflict_resolution",
+                  "insufficient_evidence",
+                  "no_safe_action",
+                  "budget_limit",
+                  "goal_completed",
+                  "external_dependency",
+                  "no_useful_action"
+                ]
+              }
+            },
+            "uncertainty": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "decision_summary": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "action": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "observe_sandbox",
+                "plan",
+                "simulate",
+                "create_sandbox_artifact",
+                "propose_internal_state_update",
+                "wait",
+                "idle",
+                "communicate_summary",
+                "request_authorization"
+              ]
+            },
+            "target": {
+              "type": "string",
+              "enum": [
+                "none",
+                "sandbox",
+                "internal",
+                "user"
+              ]
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 16
+            }
+          }
+        },
+        "outcome": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "summary"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "success",
+                "partial",
+                "failure",
+                "blocked",
+                "unknown",
+                "not_applicable"
+              ]
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "evidence_refs": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
