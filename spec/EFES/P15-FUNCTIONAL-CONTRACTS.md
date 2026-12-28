@@ -130,3 +130,24 @@ Los diagnósticos no deben incluir payloads, secretos, prompts, transcripciones 
 - [x] Compatibilidad P0–P13 preservada.
 
 **Conclusión:** P15 queda cerrada como especificación de contratos. La creación de tipos concretos y pruebas de código corresponde a las fases de implementación posteriores a P19.
+
+
+## 11. Implementación posterior — I5–I8
+
+Los contratos de representación, regulación y necesidades se implementaron
+incrementalmente y se conectaron al Host en I8:
+
+- I5 genera un AffectiveRepresentation derivado, inmutable y de solo lectura.
+- I6 emite RegulationProposal versionadas, ligadas a target/revisión/TTL.
+- I7 emite OperationalNeed desde muestras tipadas de proveedores registrados.
+- I8 registra el módulo opcional `efes.integration`, publica eventos de
+  metadatos y permite persistencia P10 por tipo mediante allowlist explícita.
+
+I8 recibe resultados ya construidos; no ejecuta motores automáticamente. La
+persistencia de I5–I7 es opcional, y la entrega de eventos no es un log durable.
+UNKNOWN e INFERRED permanecen diferenciados. La integración no aprueba ni aplica
+propuestas, no reserva recursos y no invoca handlers externos.
+
+Véanse ../../docs/EFES-AFFECTIVE-REPRESENTATION.md,
+../../docs/EFES-REGULATION.md, ../../docs/EFES-OPERATIONAL-NEEDS.md y
+../../docs/EFES-I8-HOST-INTEGRATION.md.

@@ -147,3 +147,16 @@ La reevaluación requiere eventos nuevos y presupuesto explícito; una evaluaci�
 **HEA 1.26.0 — I7 implementado.** OperationalMetricProviderRegistry mantiene descriptores explícitos y autorizaciones de métricas; OperationalMetricSnapshot transporta muestras tipadas y OperationalNeedEngine las compara con políticas versionadas para producir señales de scheduling. Métricas incluidas: RAM disponible, CPU, almacenamiento, batería, temperatura, tareas incompletas, entradas faltantes y revisiones pendientes.
 
 Las prioridades y urgencias son parámetros de planificación, no intensidades afectivas. UNKNOWN puede emitirse sin valor ni procedencia; INFERRED no se convierte a DERIVED/OBSERVED. I7 no colecta telemetría, consulta el SO, reserva recursos ni ejecuta tareas. Véase ../../docs/EFES-OPERATIONAL-NEEDS.md.
+
+
+## 12. Estado de implementación — I8
+
+**HEA 1.27.0 — I8 implementado.** El módulo Host `efes.integration` acepta
+los resultados tipados de I5–I7, los conserva en memoria mientras el Host
+funciona, publica eventos de metadatos y persiste únicamente los tipos
+allowlisted por P10. Al reiniciar, restaura las instantáneas permitidas antes
+de pasar a RUNNING. Un estado incompatible/corrupto falla el arranque; un fallo
+de escritura no actualiza el estado en memoria ni emite el evento.
+
+No se aplica ninguna RegulationProposal ni se ejecuta OperationalNeed. Véase
+../../docs/EFES-I8-HOST-INTEGRATION.md.

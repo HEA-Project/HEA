@@ -1,14 +1,14 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.26.0
+**Version:** 1.27.0
 
-**Software release:** v1.26.0 — HEA I7 OperationalNeed
+**Software release:** v1.27.0 — HEA I8 Host Integration
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
 
-## Included in v1.26.0
+## Included in v1.23.0
 
 Everything from v0.1.0–v1.22.0, plus:
 - Added versioned SentimentDisposition, structured SentimentEvidence, explicit SentimentEvaluationPolicy and strict serialization contracts.
@@ -21,7 +21,44 @@ Everything from v0.1.0–v1.22.0, plus:
 - I4 does not ingest conversations or raw text, profile people, infer attachment, create psychological claims, connect Host/LLM, or execute actions.
 - I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
-See docs/EFES-OPERATIONAL-NEEDS.md, docs/EFES-REGULATION.md, docs/EFES-AFFECTIVE-REPRESENTATION.md, docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
+See docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md.
+
+## Included in v1.27.0
+
+Everything from v0.1.0–v1.26.0, plus:
+- Optional `efes.integration` Host lifecycle module and HEARuntime facade for I5 AffectiveRepresentation, I6 RegulationRunResult and I7 OperationalNeedRunResult.
+- Three metadata-only INTERNAL events for representation updates, regulation proposal summaries and operational-need summaries.
+- Three new P10 encrypted state kinds with explicit per-kind allowlisting and startup restoration.
+- Persistence is committed before in-memory acceptance/event publication; failures fail closed. Event delivery failure is reported but does not roll back committed state.
+- Duplicate submissions are idempotent; restored state is not automatically republished.
+- No proposal application, ACP conversion, task execution, resource reservation, telemetry collection or background worker.
+
+See docs/EFES-I8-HOST-INTEGRATION.md, docs/INTEGRATION-MATRIX-v1.27.md and docs/VERIFICATION-v1.27.md.
+
+## Included in v1.26.0
+
+- Added explicit operational metric provider descriptors/registry and typed metric snapshots.
+- Added eight operational metric families, fixed units/ranges, freshness/evidence checks and versioned OperationalNeed scheduling signals.
+- UNKNOWN is represented without fabricated values; INFERRED remains distinct and requires explicit policy permission.
+- I7 does not collect system telemetry, reserve resources, schedule processes or execute tasks.
+
+See docs/EFES-OPERATIONAL-NEEDS.md, docs/INTEGRATION-MATRIX-v1.26.md and docs/VERIFICATION-v1.26.md.
+
+## Included in v1.25.0
+
+- Added deterministic RegulationEngine with BOUND, DECAY_TO_BASELINE, ABSTAIN, REQUEST_REASSESSMENT and HOLD.
+- Proposals are immutable, versioned, target/revision-bound and expiring; reassessment requires fresh evidence and finite budget.
+- The engine emits proposals only and never applies changes or executes actions.
+
+See docs/EFES-REGULATION.md, docs/INTEGRATION-MATRIX-v1.25.md and docs/VERIFICATION-v1.25.md.
+
+## Included in v1.24.0
+
+- Added deterministic, read-only AffectiveRepresentation over eight typed source families.
+- Unknown, inferred, unavailable and stale inputs remain distinguishable; snapshots are immutable and content-bound.
+- No source mutation, free-text ingestion or persistence is introduced by I5.
+
+See docs/EFES-AFFECTIVE-REPRESENTATION.md, docs/INTEGRATION-MATRIX-v1.24.md and docs/VERIFICATION-v1.24.md.
 
 ## Included in v1.17.0
 

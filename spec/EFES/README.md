@@ -44,7 +44,7 @@ Esta carpeta contiene la especificación conceptual, la investigación y las dec
 | P18 | Cerrada | Regulación e integración |
 | P19 | Cerrada | Preparación para implementación |
 
-P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior avanzó con I1 (HEA 1.20.0), I2 (HEA 1.21.0), I3 (HEA 1.22.0), I4 (HEA 1.23.0), I5 (HEA 1.24.0), I6 (HEA 1.25.0) e I7 (HEA 1.26.0).
+P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior avanzó con I1 (HEA 1.20.0), I2 (HEA 1.21.0), I3 (HEA 1.22.0), I4 (HEA 1.23.0), I5 (HEA 1.24.0), I6 (HEA 1.25.0), I7 (HEA 1.26.0) e I8 (HEA 1.27.0).
 
 ## Siguiente fase de implementación
 
@@ -57,12 +57,9 @@ P19 recomienda implementar por incrementos pequeños:
 5. AffectiveRepresentation — I5 implementado en HEA 1.24.0; véase ../../docs/EFES-AFFECTIVE-REPRESENTATION.md.
 6. Regulation Engine — I6 implementado en HEA 1.25.0; véase ../../docs/EFES-REGULATION.md.
 7. OperationalNeed — I7 implementado en HEA 1.26.0; véase ../../docs/EFES-OPERATIONAL-NEEDS.md.
-5. AffectiveRepresentation — siguiente incremento I5.
-6. RegulationEngine.
-7. OperationalNeed providers.
-8. Integración, persistencia opt-in y regresión.
+8. Host Integration — I8 implementado en HEA 1.27.0; véase ../../docs/EFES-I8-HOST-INTEGRATION.md.
 
-Cada incremento requiere tests y documentación antes de continuar. El LLM no sustituye estos motores ni es la fuente de verdad afectiva.
+Los incrementos I1–I8 están implementados, probados y documentados. El siguiente trabajo puede abordar integración de modelo/entrenamiento en una fase separada; el LLM no sustituye estos motores ni constituye su fuente de verdad afectiva.
 
 ## Límites permanentes
 

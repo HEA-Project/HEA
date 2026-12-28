@@ -173,7 +173,7 @@ El gestor es process-local, bounded, in-memory y no tiene persistencia/timers ni
 
 SentimentStore mantiene revisiones inmutables, idempotencia, control de revisiones stale, caducidad/retractación explícitas y límites. P10 añade SENTIMENT_DISPOSITIONS como tipo de estado independiente, pero no se agrega automáticamente a ninguna allowlist. La persistencia permanece opt-in y reutiliza el almacén cifrado existente. No hay texto libre, objetivos personales, apego, Host/LLM ni ejecución de acciones.
 
-I5 — AffectiveRepresentation (HEA 1.24.0), I6 — RegulationProposal y RegulationEngine (HEA 1.25.0), e I7 — OperationalNeed (HEA 1.26.0) están implementados. La siguiente unidad es I8 — integración opcional con Host, eventos y persistencia.
+I5 — AffectiveRepresentation (HEA 1.24.0), I6 — RegulationProposal y RegulationEngine (HEA 1.25.0), I7 — OperationalNeed (HEA 1.26.0) e I8 — integración Host/P10 (HEA 1.27.0) están implementados. Los ocho incrementos I1–I8 quedan cerrados.
 
 
 ## 14. Estado posterior a P19 — I5
@@ -188,4 +188,20 @@ I5 — AffectiveRepresentation (HEA 1.24.0), I6 — RegulationProposal y Regulat
 
 ## 16. Estado posterior a P19 — I7
 
-**HEA 1.26.0 — I7 implementado.** OperationalNeed ofrece ocho familias de métricas con unidades/rangos controlados, proveedores registrados explícitamente, snapshots inmutables, políticas con rangos/TTL/frescura/evidencia y resultados de scheduling. El motor no recoge métricas ni ejecuta acciones. La suite específica consta de 49 pruebas en tests/test_efes_needs.py. I8 queda como último incremento de integración.
+**HEA 1.26.0 — I7 implementado.** OperationalNeed ofrece ocho familias de métricas con unidades/rangos controlados, proveedores registrados explícitamente, snapshots inmutables, políticas con rangos/TTL/frescura/evidencia y resultados de scheduling. El motor no recoge métricas ni ejecuta acciones. La suite específica consta de 49 pruebas en tests/test_efes_needs.py.
+
+
+## 17. Estado posterior a P19 — I8
+
+**HEA 1.27.0 — I8 implementado.** El módulo `efes.integration` se registra
+antes de iniciar el Host, restaura snapshots P10 allowlisted y expone los
+métodos de recepción de AffectiveRepresentation, RegulationRunResult y
+OperationalNeedRunResult. HEARuntime ofrece el mismo camino mediante
+`efes_integration=True`. Los eventos son internos y solo contienen IDs,
+contadores y timestamps; no incluyen payloads de métricas ni parámetros de
+propuestas. La persistencia es opt-in por clase de estado y reutiliza el
+almacén cifrado P10. No se crea ejecución automática.
+
+I8 tiene 31 pruebas específicas en tests/test_efes_integration.py y
+tests/test_efes_runtime_integration.py. La verificación completa está en
+../../docs/VERIFICATION-v1.27.md.

@@ -1,5 +1,13 @@
 # EFES — Historial de especificación
 
+## HEA 1.27.0 — HEA I8 Host Integration
+- Integrado I5–I7 con el ciclo de vida real del Host mediante el módulo opcional `efes.integration`.
+- Añadidos eventos internos de metadatos para representación, resultados de regulación y necesidades operativas.
+- Ampliado P10 con tres tipos de estado allowlisted y restauración cifrada para AffectiveRepresentation, RegulationRunResult y OperationalNeedRunResult.
+- Añadidos métodos explícitos de Host y HEARuntime. La integración/persistencia no se habilita por defecto.
+- Añadidas 31 pruebas de integración Host/Runtime. Las propuestas y señales no se aplican ni ejecutan automáticamente.
+
+
 ## HEA 1.26.0 — HEA I7 OperationalNeed
 - Implementados contratos tipados de métricas operativas, proveedores registrados, snapshots, políticas y OperationalNeed.
 - Añadidos métricas de recursos/tareas, unidades y rangos fijos, frescura, procedencia, TTL y límites.

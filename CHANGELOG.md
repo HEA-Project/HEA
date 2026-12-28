@@ -1,5 +1,14 @@
 # HEA change log
 
+## 1.27.0 — HEA I8 Host Integration
+- Added the lifecycle-managed `efes.integration` Host adapter and opt-in HEARuntime facade for I5 AffectiveRepresentation, I6 RegulationRunResult and I7 OperationalNeedRunResult.
+- Added metadata-only INTERNAL event contracts for representation updates, regulation proposal summaries and operational-need summaries.
+- Extended the existing P10 encrypted-state allowlist with AFFECTIVE_REPRESENTATION, REGULATION_RESULT and OPERATIONAL_NEEDS; serialization uses the existing AES-256-GCM/Argon2id store and strict versioned state contracts.
+- Added startup restoration, explicit per-kind persistence, idempotent duplicate submissions, fail-closed restore, persistence-before-acceptance and best-effort event delivery receipts.
+- Added 31 I8 Host/runtime integration tests covering restart recovery, allowlists, metadata-only events, duplicate submissions and persistence/event failures.
+- I8 does not approve or apply RegulationProposal, execute OperationalNeed, create ACP requests, collect OS telemetry, or start background jobs. Runtime integration and persistence remain opt-in.
+
+
 ## 1.26.0 — HEA I7 OperationalNeed
 - Added versioned operational metric IDs, provider descriptors/registry, immutable samples and snapshots, typed policies and OperationalNeed results.
 - Added explicit provider/metric approval metadata, fixed metric units/ranges, freshness checks and target namespace validation.

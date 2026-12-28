@@ -21,6 +21,10 @@ from hea.efes import (
     ArbitrationResult,
     ProposalInbox,
     ProposalReviewStatus,
+    AffectiveRepresentation,
+    RegulationRunResult,
+    OperationalNeedRunResult,
+    EFESIntegrationKind,
 )
 from hea.efes.host import ProposalReviewerCredential
 from hea.identity import (
@@ -73,6 +77,8 @@ class RuntimeFeatures:
     vision: bool
     proposal_inbox: bool
     efes_state_persistence: bool
+    efes_integration: bool
+    efes_integration_persistence: bool
 
 
 class _ReadyModule:
@@ -128,6 +134,8 @@ class HEARuntime:
         vision_image_config: VisionImageConfig | None = None,
         proposal_inbox: ProposalInbox | None = None,
         efes_state_persistence: EFESStatePersistence | None = None,
+        efes_integration: bool = False,
+        efes_integration_persistence: EFESStatePersistence | None = None,
     ) -> None:
         if not isinstance(config, HEAConfig):
             raise TypeError("config must be an HEAConfig")
@@ -162,6 +170,18 @@ class HEARuntime:
         if efes_state_persistence is not None and proposal_inbox is None:
             raise ValueError(
                 "efes_state_persistence requires a configured proposal_inbox in this release"
+            )
+        if efes_integration_persistence is not None and not isinstance(
+            efes_integration_persistence, EFESStatePersistence
+        ):
+            raise TypeError(
+                "efes_integration_persistence must be an EFESStatePersistence or None"
+            )
+        if not isinstance(efes_integration, bool):
+            raise TypeError("efes_integration must be a boolean")
+        if efes_integration_persistence is not None and not efes_integration:
+            raise ValueError(
+                "efes_integration_persistence requires efes_integration=True"
             )
         if identity_policy is not None and not isinstance(identity_policy, IdentityPolicy):
             raise TypeError("identity_policy must be an IdentityPolicy or None")
@@ -218,6 +238,12 @@ class HEARuntime:
         self.host = Host(config, logger=self.logger, audit_log=audit_log)
         self.proposal_inbox = proposal_inbox
         self.efes_state_persistence = efes_state_persistence
+        self.efes_integration_enabled = efes_integration
+        self.efes_integration_persistence = efes_integration_persistence
+        if efes_integration:
+            self.host.register_efes_integration(
+                state_persistence=efes_integration_persistence,
+            )
         if proposal_inbox is not None:
             self.host.register_proposal_inbox(
                 proposal_inbox,
@@ -265,6 +291,8 @@ class HEARuntime:
             vision=self.vision_service is not None,
             proposal_inbox=self.proposal_inbox is not None,
             efes_state_persistence=self.efes_state_persistence is not None,
+            efes_integration=self.efes_integration_enabled,
+            efes_integration_persistence=self.efes_integration_persistence is not None,
         )
 
     def _register_contracts(self) -> None:
@@ -421,6 +449,8 @@ class HEARuntime:
             "vision": self.features.vision,
             "proposal_inbox": self.features.proposal_inbox,
             "efes_state_persistence": self.features.efes_state_persistence,
+            "efes_integration": self.features.efes_integration,
+            "efes_integration_persistence": self.features.efes_integration_persistence,
         }
         return {**host_health, "features": feature_map, "runtime_state": self.state.value}
 
@@ -474,6 +504,30 @@ class HEARuntime:
             producer="runtime.efes",
         ))
         return snapshot
+
+    async def submit_affective_representation(self, state: AffectiveRepresentation):
+        self._require_running()
+        if not self.features.efes_integration:
+            raise RuntimeErrorHEA("EFES I5-I7 Host integration is not configured")
+        return await self.host.submit_efes_representation(state)
+
+    async def submit_regulation_result(self, state: RegulationRunResult):
+        self._require_running()
+        if not self.features.efes_integration:
+            raise RuntimeErrorHEA("EFES I5-I7 Host integration is not configured")
+        return await self.host.submit_efes_regulation_result(state)
+
+    async def submit_operational_needs(self, state: OperationalNeedRunResult):
+        self._require_running()
+        if not self.features.efes_integration:
+            raise RuntimeErrorHEA("EFES I5-I7 Host integration is not configured")
+        return await self.host.submit_efes_operational_needs(state)
+
+    def get_efes_integration_state(self, kind: EFESIntegrationKind):
+        self._require_running()
+        if not self.features.efes_integration:
+            raise RuntimeErrorHEA("EFES I5-I7 Host integration is not configured")
+        return self.host.get_efes_integration_state(kind)
 
     def register_execution_handler(self, action: str, handler) -> None:
         """Register trusted application code before runtime startup."""

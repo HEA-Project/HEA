@@ -48,6 +48,10 @@ No second cryptographic subsystem was introduced.
 | `mood` | `MoodState` values, config lineage, revision and bounded source event IDs | No autonomous timer. |
 | `emotion_graph` | `EmotionGraph` revisions, episodes, typed components and edges | May contain component values; explicitly opt in. |
 | `proposal_inbox` | `ProposalInboxConfig` and credential-free review entries | No bearer credentials, capability IDs or token digests. |
+| `sentiment_dispositions` | `SentimentDispositionSnapshot` | Structured target refs, evidence metadata and bounded revision history; only when allowlisted. |
+| `affective_representation` | `AffectiveRepresentation` | Derived I5 snapshot with component status and metadata-only summaries. |
+| `regulation_result` | `RegulationRunResult` | Versioned I6 proposals and diagnostics; storing a proposal does not approve it. |
+| `operational_needs` | `OperationalNeedRunResult` | I7 scheduler signals and diagnostics; no resources are reserved. |
 
 An `EFESStatePersistenceConfig` requires a non-empty `allowed_kinds` tuple.
 Callers cannot save or load a kind outside that allowlist. Retention is bounded
@@ -120,8 +124,10 @@ configured.
 - The allowlist excludes raw affective events, raw observation payloads,
   transcripts, prompts, LLM output and arbitrary memory content.
 - Persistence is disabled by default. Constructing an adapter with an explicit
-  allowlist is the opt-in; `HEARuntime` requires an explicit
-  `efes_state_persistence` injection and does not enable it automatically.
+  allowlist is the opt-in. `HEARuntime` requires the explicit
+  `efes_state_persistence` injection for the P8 inbox and the separate
+  `efes_integration=True` plus `efes_integration_persistence` injection for
+  I5–I7 result snapshots.
 - Existing file permissions, KDF, nonce and AAD protections are inherited from
   the encrypted memory store.
 - No plaintext export API was added; encrypted backups remain the responsibility
@@ -151,15 +157,17 @@ Limitations:
 - the envelope has only version 1 today; future schema changes must add an
   explicit migration function and tests;
 - no automatic background save, timer, export or migration is provided;
-- only the Host-owned proposal inbox is wired into Host/Runtime recovery in this
-  release. Core affect, mood, graph and legacy snapshot adapters are available
-  to embedding code but are not automatically restored into a running stateful
-  manager.
+- the P8 proposal inbox and the I8 I5–I7 result adapter are wired into Host/
+  Runtime recovery when explicitly registered. Core affect, mood, graph,
+  sentiment and legacy snapshots are not automatically attached to stateful
+  managers merely because their P10 kinds are allowlisted.
 
 ## Tests
 
-`tests/test_efes_persistence.py` covers allowlist validation, all five state
-types, encryption at rest, repeated writes, deletion, expiry/purge, wrong
+`tests/test_efes_persistence.py` covers allowlist validation and the original
+P10 state types; `tests/test_efes_integration.py` adds encrypted I5–I7 state
+round trips and Host recovery. The combined suite covers all nine persistable
+state kinds, encryption at rest, repeated writes, deletion, expiry/purge, wrong
 passphrase, closed-store failures, failed writes, oversized states, unknown
 envelope/state versions, corrupt ciphertext, duplicate-record detection,
 explicit legacy migration, inbox snapshot round trips and capacity checks, Host
@@ -171,3 +179,17 @@ storage when disabled.
 These are software-integrity tests with synthetic fixtures. They do not
 establish psychological validity or production security certification.
 
+
+
+## I8 result integration
+
+The Host's optional `efes.integration` module restores only the I5–I7 kinds
+that are explicitly in the P10 allowlist. It saves an incoming immutable result
+before updating its in-memory latest-state view and publishing a metadata-only
+event. If the encrypted write fails, it does not accept the new state or emit
+the event. If event delivery fails after acceptance, the committed state is
+retained and the receipt reports the delivery failure.
+
+An identical snapshot is idempotent and does not append another P10 version or
+republish the event. Startup restoration does not replay old events. See
+[EFES I8 Host Integration](EFES-I8-HOST-INTEGRATION.md).

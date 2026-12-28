@@ -188,3 +188,5 @@ The I1–I5 incremental modules are documented separately:
 - [I6 Regulation Engine](EFES-REGULATION.md)
 
 - [I7 OperationalNeed](EFES-OPERATIONAL-NEEDS.md)
+
+- [I8 Host Integration](EFES-I8-HOST-INTEGRATION.md)

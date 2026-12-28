@@ -168,3 +168,13 @@ The example illustrates the contract only. application_reports is an application
 ## 11. Operational recommendation
 
 Keep the handler registry small and purpose-specific. Give each action one narrow resource scope and validate payload semantics inside the handler. Do not register general-purpose command interpreters or pass raw LLM text to a handler. Authentication and user confirmation must be implemented by the application layer before requesting an approval.
+
+
+## I8 boundary
+
+The I8 adapter transports and optionally persists RegulationRunResult and
+OperationalNeedRunResult as data. It has no apply/execute/dispatch API and does
+not translate a proposal into an ExecutionRequest. P13 remains a distinct
+Host-owned boundary: the application must create an exact request, use a
+registered trusted handler and collect explicit human confirmation before
+requesting a one-shot approval.

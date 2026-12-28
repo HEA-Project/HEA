@@ -36,6 +36,12 @@ from .core.sentiment import (
     SentimentDispositionError,
     SentimentDispositionSnapshot,
 )
+from .core.representation import (
+    AffectiveRepresentation,
+    AffectiveRepresentationError,
+)
+from .core.regulation import RegulationRunResult, RegulationError
+from .core.needs import OperationalNeedRunResult, OperationalNeedError
 from .engine import AffectSnapshot, EFESValidationError
 
 
@@ -82,6 +88,9 @@ class EFESStateKind(str, Enum):
     EMOTION_GRAPH = "emotion_graph"
     PROPOSAL_INBOX = "proposal_inbox"
     SENTIMENT_DISPOSITIONS = "sentiment_dispositions"
+    AFFECTIVE_REPRESENTATION = "affective_representation"
+    REGULATION_RESULT = "regulation_result"
+    OPERATIONAL_NEEDS = "operational_needs"
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +169,9 @@ _STATE_TYPES: dict[EFESStateKind, type] = {
     EFESStateKind.EMOTION_GRAPH: EmotionGraph,
     EFESStateKind.PROPOSAL_INBOX: ProposalInboxSnapshot,
     EFESStateKind.SENTIMENT_DISPOSITIONS: SentimentDispositionSnapshot,
+    EFESStateKind.AFFECTIVE_REPRESENTATION: AffectiveRepresentation,
+    EFESStateKind.REGULATION_RESULT: RegulationRunResult,
+    EFESStateKind.OPERATIONAL_NEEDS: OperationalNeedRunResult,
 }
 
 
@@ -197,7 +209,16 @@ def _serialize_state(kind: EFESStateKind, state: object) -> dict[str, Any]:
     if kind is EFESStateKind.PROPOSAL_INBOX:
         assert isinstance(state, ProposalInboxSnapshot)
         return state.to_dict()
-    assert isinstance(state, SentimentDispositionSnapshot)
+    if kind is EFESStateKind.SENTIMENT_DISPOSITIONS:
+        assert isinstance(state, SentimentDispositionSnapshot)
+        return state.to_dict()
+    if kind is EFESStateKind.AFFECTIVE_REPRESENTATION:
+        assert isinstance(state, AffectiveRepresentation)
+        return state.to_dict()
+    if kind is EFESStateKind.REGULATION_RESULT:
+        assert isinstance(state, RegulationRunResult)
+        return state.to_dict()
+    assert isinstance(state, OperationalNeedRunResult)
     return state.to_dict()
 
 
@@ -227,7 +248,13 @@ def _deserialize_state(
             return EmotionGraph.from_dict(payload)
         if kind is EFESStateKind.PROPOSAL_INBOX:
             return ProposalInboxSnapshot.from_dict(payload)
-        return SentimentDispositionSnapshot.from_dict(payload)
+        if kind is EFESStateKind.SENTIMENT_DISPOSITIONS:
+            return SentimentDispositionSnapshot.from_dict(payload)
+        if kind is EFESStateKind.AFFECTIVE_REPRESENTATION:
+            return AffectiveRepresentation.from_dict(payload)
+        if kind is EFESStateKind.REGULATION_RESULT:
+            return RegulationRunResult.from_dict(payload)
+        return OperationalNeedRunResult.from_dict(payload)
     except EFESStatePersistenceCompatibilityError:
         raise
     except (
@@ -237,6 +264,9 @@ def _deserialize_state(
         MoodDynamicsError,
         ProposalInboxError,
         SentimentDispositionError,
+        AffectiveRepresentationError,
+        RegulationError,
+        OperationalNeedError,
         TypeError,
         ValueError,
     ) as exc:

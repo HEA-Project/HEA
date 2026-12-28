@@ -243,6 +243,15 @@ _ENGINE_EXPORTS = (
     "evaluate_appraisal",
 )
 
+_INTEGRATION_EXPORTS = (
+    "EFESIntegrationError",
+    "EFESIntegrationUnavailableError",
+    "EFESIntegrationPersistenceError",
+    "EFESIntegrationKind",
+    "EFESIntegrationReceipt",
+    "EFESIntegrationHostAdapter",
+)
+
 _PERSISTENCE_EXPORTS = (
     "EFESStateKind",
     "EFESStatePersistence",
@@ -504,10 +513,16 @@ __all__ = [
     "OperationalNeedEngine",
     *_ENGINE_EXPORTS,
     *_PERSISTENCE_EXPORTS,
+    *_INTEGRATION_EXPORTS,
 ]
 
 
 def __getattr__(name: str):
+    if name in _INTEGRATION_EXPORTS:
+        integration = import_module(".integration", __name__)
+        value = getattr(integration, name)
+        globals()[name] = value
+        return value
     if name in _PERSISTENCE_EXPORTS:
         persistence = import_module(".persistence", __name__)
         value = getattr(persistence, name)
@@ -523,4 +538,4 @@ def __getattr__(name: str):
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_ENGINE_EXPORTS) | set(_PERSISTENCE_EXPORTS))
+    return sorted(set(globals()) | set(_ENGINE_EXPORTS) | set(_PERSISTENCE_EXPORTS) | set(_INTEGRATION_EXPORTS))

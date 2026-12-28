@@ -89,3 +89,13 @@ The \`config\` and \`arbitration_result\` values above are supplied by the embed
 - There is no durable proposal history. Configure the Host audit log for permission decisions; it does not persist inbox contents.
 - \`ACKNOWLEDGED\`, \`DISMISSED\` and \`DEFERRED\` are review metadata only.
 - No ACP adapter, execution approval or action dispatcher is implemented.
+
+
+## I8 — I5–I7 result integration
+
+HEA 1.27.0 adds a separate, opt-in `efes.integration` Host module for
+AffectiveRepresentation, RegulationRunResult and OperationalNeedRunResult.
+It publishes metadata-only events and optionally restores/writes snapshots
+through the explicit P10 allowlist. It does not alter the P8 motivational
+proposal review inbox or authorize execution. See
+[EFES I8 Host Integration](EFES-I8-HOST-INTEGRATION.md).

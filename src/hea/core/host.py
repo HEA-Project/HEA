@@ -62,6 +62,7 @@ class Host:
         self._has_started = False
         self._lifecycle_lock = asyncio.Lock()
         self._proposal_inbox_adapter = None
+        self._efes_integration_adapter = None
 
     @property
     def state(self) -> HostState:
@@ -103,6 +104,51 @@ class Host:
         # register_module validates the module before committing event contracts.
         self.register_module(manifest, adapter)
         self._proposal_inbox_adapter = adapter
+
+    def register_efes_integration(self, *, state_persistence=None, clock=None) -> None:
+        """Attach the I5-I7 output adapter before Host startup.
+
+        Persistence is optional and uses the existing explicit P10 allowlist.
+        This adapter publishes metadata-only events and never applies regulation
+        proposals or dispatches operational needs.
+        """
+        if self._has_started or self._state is not HostState.STOPPED:
+            raise RuntimeError("EFES integration must be registered before host startup")
+        if self._efes_integration_adapter is not None:
+            raise RuntimeError("EFES integration is already registered")
+        from hea.efes.integration import EFESIntegrationHostAdapter
+        adapter = EFESIntegrationHostAdapter(
+            state_persistence=state_persistence,
+            clock=clock,
+        )
+        manifest = ModuleManifest(
+            module_id=adapter.module_id,
+            version=adapter.module_version,
+            event_contracts=adapter.event_contracts,
+            description="Host-managed I5-I7 EFES snapshot, proposal and need integration",
+        )
+        self.register_module(manifest, adapter)
+        self._efes_integration_adapter = adapter
+
+    async def submit_efes_representation(self, state):
+        if self._efes_integration_adapter is None:
+            raise RuntimeError("No EFES integration adapter is configured")
+        return await self._efes_integration_adapter.submit_representation(state)
+
+    async def submit_efes_regulation_result(self, state):
+        if self._efes_integration_adapter is None:
+            raise RuntimeError("No EFES integration adapter is configured")
+        return await self._efes_integration_adapter.submit_regulation_result(state)
+
+    async def submit_efes_operational_needs(self, state):
+        if self._efes_integration_adapter is None:
+            raise RuntimeError("No EFES integration adapter is configured")
+        return await self._efes_integration_adapter.submit_operational_needs(state)
+
+    def get_efes_integration_state(self, kind):
+        if self._efes_integration_adapter is None:
+            raise RuntimeError("No EFES integration adapter is configured")
+        return self._efes_integration_adapter.latest(kind)
 
     def grant_efes_proposal_reviewer(self, reviewer_id: str, *, ttl_seconds: float = 3600):
         """Host-owner operation: mint a short-lived reviewer bearer credential."""
@@ -285,6 +331,11 @@ class Host:
                 self._proposal_inbox_adapter.health()
                 if self._proposal_inbox_adapter is not None
                 else {"configured": False, "running": False, "pending": 0}
+            ),
+            "efes_integration": (
+                self._efes_integration_adapter.health()
+                if self._efes_integration_adapter is not None
+                else {"configured": False, "running": False, "latest_snapshots": 0}
             ),
             "execution_boundary": self.execution_boundary.health(),
             "healthy": host_running and modules_healthy,
