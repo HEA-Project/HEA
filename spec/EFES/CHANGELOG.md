@@ -1,5 +1,22 @@
 # EFES — Historial de especificación
 
+## HEA 1.23.0 — EFES I4
+- Implementados NonPersonalTargetRegistry, SentimentEvidence, SentimentEvaluationPolicy, SentimentDisposition, SentimentEngine y SentimentStore.
+- Añadidos estados POSITIVE/NEGATIVE/AMBIVALENT/UNRESOLVED, ventanas de evidencia, revisiones inmutables, caducidad y retractación explícitas.
+- Añadido SENTIMENT_DISPOSITIONS a P10 como tipo independiente opt-in, sin activar persistencia en instalaciones existentes.
+- Añadidas pruebas de contratos, motor, historial y P10 cifrado.
+
+## HEA 1.22.0 — EFES I3
+- Implementado EpisodeManager como gestor bounded, in-memory y thread-safe sobre las instantáneas P2 e I2 ProfileMatch.
+- Añadidos índices de idempotencia, historial, revisión por reappraisal, supersession, resolución y protección frente a actualizaciones tardías.
+- Añadida verificación de lotes atómicos, límites de capacidad, coexistencia y duplicados concurrentes.
+- No se añadió persistencia ni actualización automática de EmotionGraph.
+
+## HEA 1.21.0 — EFES I2
+- Implementado EmotionProfileEngine para evaluar ProfileDefinition contra AppraisalProfile estructurado.
+- Se respetan valid_event_types, perfiles habilitados, evidencia UNKNOWN/INFERRED, EvidencePolicy, procedencia, escalas y resultados múltiples sin ganador forzado.
+- I2 no crea episodios ni integra Host/LLM/memoria/persistencia. I3 queda como siguiente incremento.
+
 ## 0.1.16 — 2026-12-27 — I1 Profile Contracts
 - Implementados ProfileDefinition / EmotionProfile, ProfileCondition, EvidencePolicy, ConditionEvaluation y ProfileMatch como contratos inmutables y versionados.
 - Añadidos operadores declarativos tipados, serialización estricta, límites JSON, validación de catálogos y propagación de UNKNOWN.

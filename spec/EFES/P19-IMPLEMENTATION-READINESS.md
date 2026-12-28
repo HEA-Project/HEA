@@ -1,8 +1,8 @@
 # EFES P19 — Implementation Readiness
 
-**Fecha:** 2026-12-27  
-**Estado:** CERRADA — preparado para iniciar implementación modular  
-**Base:** HEA 1.19.0 / P14–P18  
+**Fecha:** 2026-12-27
+**Estado:** CERRADA — preparado para iniciar implementación modular
+**Base:** HEA 1.19.0 / P14–P18
 **Alcance:** readiness de ingeniería; no es una certificación científica ni de producción
 
 ## 1. Decisión de preparación
@@ -143,11 +143,34 @@ P19 no autoriza:
 - [x] P0–P13 identificados como baseline; no se reescriben.
 - [x] Sin cambios de código ni versión de paquete.
 
-**Conclusión:** P19 quedó cerrada y autorizó la implementación modular posterior. I1 implementó los contratos y validadores de EmotionProfile; véase la sección 10 para el estado actual. El siguiente incremento es I2.
+**Conclusión original de P19:** la fase cerró el diseño y autorizó la implementación modular posterior. El estado incremental actualizado se registra en las secciones 10 (I1) y 11 (I2).
 
 
 ## 10. Estado posterior a P19 — I1
 
 **HEA 1.20.0 — I1 implementado.** Se añadieron ProfileDefinition / EmotionProfile, ProfileCondition, EvidencePolicy, ConditionEvaluation y ProfileMatch, junto con validadores de definición, resultados y catálogo. La implementación está en src/hea/efes/core/profiles.py y sus regresiones en tests/test_efes_profiles.py.
 
-I1 mantiene P0–P13 intactos, no añade dependencias y no conecta el LLM, Host, memoria ni persistencia. La siguiente unidad es I2: EmotionProfileEngine determinista.
+I1 mantuvo P0–P13 intactos y añadió solo contratos. I2 implementa ahora EmotionProfileEngine en un módulo separado; no conecta LLM, Host, memoria ni persistencia. I3 está implementado; el estado vigente se describe en la sección 12.
+
+
+## 11. Estado posterior a P19 — I2
+
+**HEA 1.21.0 — I2 implementado.** EmotionProfileEngine evalúa perfiles declarativos I1 contra AppraisalProfile. El evento se filtra mediante event_type explícito, los perfiles habilitados y aplicables se procesan por separado, y la salida es ProfileMatch versionado. Se probaron UNKNOWN, EvidencePolicy, procedencia mínima, operadores, múltiples coincidencias, incompatibilidad de escalas, determinismo y límites.
+
+I2 no crea episodios, no selecciona una coincidencia ganadora, no accede a texto libre ni a Host/LLM/memoria/persistencia. I3 implementó la siguiente unidad según el alcance de P16/P19.
+
+
+## 12. Estado posterior a P19 — I3
+
+**HEA 1.22.0 — I3 implementado.** EpisodeManager coordina AppraisalRunResult e I2 ProfileMatch con las instantáneas P2. Mantiene una identidad activa por event/profile/version y una clave idempotente por appraisal-profile. Las revisiones más recientes pueden superseder o resolver; INDETERMINATE conserva el episodio. Las operaciones por lote se protegen con lock y commit staged atómico.
+
+El gestor es process-local, bounded, in-memory y no tiene persistencia/timers ni actualiza automáticamente EmotionGraph. Los límites por defecto coinciden con P3 (128 total, 64 activos) y el registro de idempotencia admite 1.024 resultados. I3 quedó cerrado; I4 se describe en la sección 13.
+
+
+## 13. Estado posterior a P19 — I4
+
+**HEA 1.23.0 — I4 implementado.** SentimentDisposition v1 admite únicamente referencias opacas a objetos no personales que el llamador haya registrado explícitamente. SentimentEngine evalúa evidencia estructurada bajo políticas versionadas y produce POSITIVE, NEGATIVE, AMBIVALENT o UNRESOLVED. La evidencia UNKNOWN/insuficiente permanece UNRESOLVED; confidence no se fabrica.
+
+SentimentStore mantiene revisiones inmutables, idempotencia, control de revisiones stale, caducidad/retractación explícitas y límites. P10 añade SENTIMENT_DISPOSITIONS como tipo de estado independiente, pero no se agrega automáticamente a ninguna allowlist. La persistencia permanece opt-in y reutiliza el almacén cifrado existente. No hay texto libre, objetivos personales, apego, Host/LLM ni ejecución de acciones.
+
+La siguiente unidad es I5 — AffectiveRepresentation y su builder de solo lectura.

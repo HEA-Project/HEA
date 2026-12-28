@@ -1,29 +1,27 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.20.0
+**Version:** 1.23.0
 
-**Software release:** v1.20.0 — EFES I1 Profile Contracts  
-**Specification baseline:** HTS v1.0  
+**Software release:** v1.23.0 — EFES I4 SentimentDisposition
+**Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
 
-## Included in v1.20.0
+## Included in v1.23.0
 
-Everything from v0.1.0–v1.19.0, plus:
-- Immutable, versioned ProfileDefinition / EmotionProfile contracts with typed declarative conditions and evidence policies.
-- ProfileMatch contracts with explicit MATCH / NO_MATCH / INDETERMINATE semantics, coverage, provenance and UNKNOWN propagation.
-- Strict bounded serialization, deep immutability, profile catalog validation and 68 I1 synthetic regression tests.
-- P5's existing ConditionOperator API remains unchanged; profile-specific operators use ProfileConditionOperator.
-- I1 adds contracts only. No matching engine, default emotion catalog, Host/LLM/memory integration or psychological calibration is included.
-- P12 research review, candidate dataset register and a three-tier scientific evaluation protocol (software, computational behavior, empirical human validation).
-- Explicitly documented that Tier C human-subject validation has not been conducted and that public dataset annotations are not direct measurements of user affect.
-- Host-owned execution boundary for exact, pre-registered trusted Python handlers. Requests are immutable JSON, size/TTL bounded and bound to an exact action/resource digest.
-- Explicit human confirmation assertion from the authenticated application layer, exact-scope short-lived capability, one-shot approval, expiry, revocation and mandatory hash-chain audit.
-- 26 P13 execution-boundary regression tests covering exact request binding, replay, expiry, revocation, audit failures, concurrency and shutdown synchronization.
-- No shell/eval/general command runner, arbitrary dynamic handler loading, account authentication provider, MFA, confirmation UI or process sandbox is included.
+Everything from v0.1.0–v1.22.0, plus:
+- Added versioned SentimentDisposition, structured SentimentEvidence, explicit SentimentEvaluationPolicy and strict serialization contracts.
+- Added an explicit NonPersonalTargetRegistry for concepts, projects, tasks, software components, artifacts and technical resources. Personal/account/relationship target namespaces are rejected.
+- Added deterministic SentimentEngine evaluation for POSITIVE, NEGATIVE, AMBIVALENT and UNRESOLVED outcomes, with declared evidence windows, contradiction handling and opt-in valence/importance metrics.
+- UNKNOWN/insufficient evidence remains UNRESOLVED; INFERRED evidence remains marked INFERRED; confidence is not fabricated or calibrated.
+- Added immutable revision history, optimistic concurrency checks, idempotent retries, explicit retraction/expiry, bounded export and deletion.
+- Added optional P10 encrypted persistence using a distinct SENTIMENT_DISPOSITIONS allowlist entry. Persistence remains disabled unless explicitly configured; no second crypto implementation was introduced.
+- Added 72 I4 sentiment tests and 9 P10 integration tests for encrypted storage, restore, rollback, explicit deletion and allowlist enforcement.
+- I4 does not ingest conversations or raw text, profile people, infer attachment, create psychological claims, connect Host/LLM, or execute actions.
+- I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
-See docs/EFES-PROFILES.md, docs/INTEGRATION-MATRIX-v1.20.md and docs/VERIFICATION-v1.20.md. The P12/P13 research and execution-boundary references remain in docs/INTEGRATION-MATRIX-v1.19.md and docs/VERIFICATION-v1.19.md. The built wheel is dist/hea-1.20.0-py3-none-any.whl.
+See docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md. The built wheel is dist/hea-1.23.0-py3-none-any.whl.
 
 ## Included in v1.17.0
 

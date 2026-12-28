@@ -1,5 +1,30 @@
 # HEA change log
 
+## 1.23.0 — EFES I4 SentimentDisposition
+- Added immutable, versioned SentimentDisposition, NonPersonalTarget, structured SentimentEvidence and SentimentEvaluationPolicy contracts.
+- Added SentimentEngine with evidence-window filtering, explicit contradiction policies, UNRESOLVED/AMBIVALENT distinction and policy-controlled valence/importance output.
+- Added bounded SentimentStore with append-only revisions, optimistic concurrency, idempotent replay, explicit retraction/expiry, history export and deletion.
+- Restricted targets to explicitly registered non-personal object references; personal/account/relationship namespaces and free-form unregistered targets are rejected.
+- Added SENTIMENT_DISPOSITIONS as a separate opt-in P10 encrypted state kind, reusing EncryptedMemoryStore and the existing encryption envelope.
+- Added 72 I4 contract/engine/store tests and 8 encrypted P10 integration tests.
+- Persistence remains disabled unless the caller explicitly configures the P10 allowlist. No raw-text ingestion, person profiling, attachment model, Host/LLM integration, action execution, new dependency or psychological-validity claim was added.
+
+## 1.22.0 — EFES I3 Bounded Episode Manager
+- Added EpisodeManager to coordinate P2 EmotionEpisode snapshots with I2 ProfileMatch results.
+- Added deterministic episode IDs, idempotent retries, parallel profile/version support, supersession, resolution and explicit terminal transitions.
+- INDETERMINATE never closes an active episode; stale appraisal revisions are rejected.
+- Added thread-safe staged batch commits, rollback on failure, bounded history/active/processed indexes and read-only history queries.
+- Added 41 I3 synthetic tests, including end-to-end P1 → I2 → I3 and concurrent duplicate-delivery tests.
+- I3 is in-memory and process-local. No persistence, automatic timers, automatic EmotionGraph mutation, Host/LLM/memory integration, action execution, new dependency or psychological-validity claim was added.
+
+## 1.21.0 — EFES I2 Deterministic Emotion Profile Engine
+- Released and verified the deterministic EmotionProfileEngine for evaluating I1 declarative ProfileDefinition contracts against structured AppraisalProfile input (the source module was already present in the tracked baseline).
+- Added independent, deterministic ProfileMatch output for every enabled profile applicable to the explicit event_type; multiple matches are retained without winner selection.
+- Implemented MATCH / NO_MATCH / INDETERMINATE aggregation, optional-condition isolation, evidence-policy enforcement, UNKNOWN propagation, provenance minimums and scale compatibility checks.
+- Hardened per-dimension and aggregate source-reference limits; added stable match/correlation verification, reproducible timestamps and public engine/error API verification.
+- Added 38 synthetic I2 tests and the EFES profile engine reference, integration matrix and verification report.
+- No default emotion catalog, raw-text classifier, EpisodeManager, Host/LLM/memory/persistence integration, new dependency or psychological-validity claim was added. P0–P13 behavior and the P5 ConditionOperator API remain unchanged.
+
 ## 1.20.0 — EFES I1 Profile Contracts
 - Added immutable, versioned ProfileDefinition / EmotionProfile contracts and declarative ProfileCondition operators.
 - Added EvidencePolicy, ConditionEvaluation and ProfileMatch result contracts with strict schema validation, UTC timestamps, bounded JSON, deep immutability and provenance checks.

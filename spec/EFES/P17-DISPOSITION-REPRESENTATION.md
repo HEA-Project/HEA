@@ -1,7 +1,7 @@
 # EFES P17 — Sentiment Disposition & Affective Representation
 
-**Fecha:** 2026-12-27  
-**Estado:** CERRADA — modelos de datos y límites definidos  
+**Fecha:** 2026-12-27
+**Estado:** CERRADA — modelos de datos y límites definidos
 **Base:** P14–P16 / HEA 1.19.0
 
 ## 1. Objetivo
@@ -120,3 +120,12 @@ El Host conserva el control de escritura, autorización, persistencia y retenci�
 - [x] Pruebas futuras enumeradas.
 
 **Conclusión:** P17 queda cerrada como especificación. No se implementa apego, perfilado de personas ni sentimiento subjetivo; la estructura integrada es una vista de software.
+
+
+## 8. Estado de implementación — I4
+
+**HEA 1.23.0 — I4 implementado.** SentimentDisposition, NonPersonalTarget, SentimentEvidence y SentimentEvaluationPolicy se implementan en src/hea/efes/core/sentiment.py. Los targets deben registrarse explícitamente como objetos no personales y se rechazan namespaces personales, de cuentas y relaciones. El motor usa evidencia estructurada con procedencia, ventana temporal, estados permitidos y política explícita para contradicciones. UNRESOLVED y AMBIVALENT siguen siendo estados distintos.
+
+SentimentStore conserva revisiones inmutables, permite retractación y caducidad explícitas y limita el historial. El adaptador P10 acepta SENTIMENT_DISPOSITIONS solo cuando se añade expresamente a la allowlist; la persistencia permanece desactivada por defecto. No se incorpora texto libre, perfiles de personas, apego, confidence calibrada ni integración automática con Host. Véase ../../docs/EFES-SENTIMENT-DISPOSITION.md.
+
+AffectiveRepresentation permanece pendiente de I5 y continúa definida como vista derivada de solo lectura.

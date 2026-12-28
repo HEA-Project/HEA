@@ -1,8 +1,9 @@
 """Versioned, declarative EFES emotion-profile contracts.
 
-This module defines immutable data contracts only. It does not evaluate
-profiles, infer emotions, execute configured expressions, or model subjective
-experience. Matching belongs to the later I2 implementation increment.
+This module defines immutable data contracts and validators only. It does not
+evaluate profiles, infer emotions, execute configured expressions, or model
+subjective experience. Deterministic matching is implemented separately in
+profile_engine.py.
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ ProfileConditionOperator = ConditionOperator
 
 
 class ConditionResultStatus(str, Enum):
-    """Outcome of evaluating one condition in a later matching engine."""
+    """Outcome of evaluating one declarative profile condition."""
 
     SATISFIED = "satisfied"
     NOT_SATISFIED = "not_satisfied"

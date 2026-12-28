@@ -601,6 +601,16 @@ class EngineIdentityAndValidationTests(unittest.TestCase):
                 appraisal, event_type="task.progress"
             )
 
+    def test_too_many_refs_on_one_dimension_are_rejected_explicitly(self):
+        refs = tuple(f"source:{index}" for index in range(129))
+        appraisal = make_appraisal({
+            "goal_relevance": numeric_dimension(refs=refs)
+        })
+        with self.assertRaises(ProfileEngineInputError):
+            EmotionProfileEngine([make_profile()]).evaluate(
+                appraisal, event_type="task.progress"
+            )
+
     def test_wrong_appraisal_input_type_is_rejected(self):
         with self.assertRaises(TypeError):
             EmotionProfileEngine([make_profile()]).evaluate(

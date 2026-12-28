@@ -118,7 +118,7 @@ P1 no está conectado aún al Host/runtime, LLM, memoria, GS, avatar o ACP. No s
 
 ## EFES P2 — Emotion Episode Core (HEA 1.8.0)
 
-P2 añade EmotionEpisode, EpisodeComponent y EpisodeTransition. Un episodio se crea a partir de AppraisalRunResult y conserva event_id, perfil de origen, versión de esquema, componentes, procedencia y estado. Sus únicas transiciones actuales son ACTIVE -> RESOLVED y ACTIVE -> SUPERSEDED, con historial inmutable, marcas temporales monotónicas y límites de tamaño. No hay gestor de episodios concurrentes, grafo de relaciones ni persistencia automática. Véase [EFES P2 — Emotion Episode Core](EFES-EPISODES.md), [matriz de integración v1.8](INTEGRATION-MATRIX-v1.8.md) y [verificación v1.8](VERIFICATION-v1.8.md).
+P2 añade EmotionEpisode, EpisodeComponent y EpisodeTransition. Un episodio se crea a partir de AppraisalRunResult y conserva event_id, perfil de origen, versión de esquema, componentes, procedencia y estado. Sus transiciones ACTIVE -> RESOLVED / SUPERSEDED generan historial inmutable y exigen timestamps monotónicos. I3 añade la coordinación concurrente e idempotente en EpisodeManager sin cambiar el contrato P2. Véase [EFES P2 — Emotion Episode Core](EFES-EPISODES.md) e [I3 — EpisodeManager](EFES-EPISODE-MANAGER.md).
 
 ## EFES P3 — Emotion Graph (HEA 1.9.0)
 
@@ -145,13 +145,36 @@ P14–P19 completan la fase de diseño previo a la implementación de los emulad
 - [P18 — Regulation, Needs & Integration](../spec/EFES/P18-REGULATION-INTEGRATION.md): propuestas regulatorias, necesidades operativas, moduladores y prevención de ciclos.
 - [P19 — Implementation Readiness](../spec/EFES/P19-IMPLEMENTATION-READINESS.md): estructura objetivo, orden incremental de construcción y matriz de pruebas.
 
-Estas fases son hitos documentales y no modifican HEA 1.19.0. El código P0–P13 se conserva. La primera unidad posterior fue I1: contratos y validadores de EmotionProfile, implementada en HEA 1.20.0. El siguiente incremento es I2: EmotionProfileEngine determinista.
+P14–P19 fueron hitos documentales y no reescribieron P0–P13. Después se implementaron I1 (contratos, HEA 1.20.0), I2 (EmotionProfileEngine, HEA 1.21.0), I3 (EpisodeManager, HEA 1.22.0) e I4 (SentimentDisposition, HEA 1.23.0). El siguiente incremento es I5: AffectiveRepresentation.
 
-La representación integrada se denomina AffectiveRepresentation, no FeelingRepresentation. SentimentDisposition no tendrá personas como objetivos en v1. Regulation y Motivation solo emiten propuestas internas; la autoridad permanece en Host.
+La representación integrada se denomina AffectiveRepresentation, no FeelingRepresentation. SentimentDisposition solo admite objetivos no personales registrados explícitamente en v1. Regulation y Motivation solo emiten propuestas internas; la autoridad permanece en Host.
 
 
 ## EFES I1 — Profile Contracts (HEA 1.20.0)
 
 I1 añade los contratos inmutables ProfileDefinition / EmotionProfile, ProfileCondition, EvidencePolicy, ConditionEvaluation y ProfileMatch en src/hea/efes/core/profiles.py. Las condiciones son declarativas y tipadas; los operadores numéricos exigen NumericScale, los valores JSON están acotados y la deserialización rechaza campos desconocidos y versiones no soportadas. El resultado distingue MATCH, NO_MATCH e INDETERMINATE, conserva UNKNOWN y requiere procedencia verificable.
 
-La API pública exporta ProfileConditionOperator para no sobrescribir el ConditionOperator existente de P5. I1 solo define contratos y validadores: todavía no existe EmotionProfileEngine ni se crean episodios, no se conecta Host/LLM/memoria y no se añade persistencia. Véase [referencia de contratos I1](EFES-PROFILES.md), [matriz v1.20](INTEGRATION-MATRIX-v1.20.md) y [verificación v1.20](VERIFICATION-v1.20.md). I2 será el motor de coincidencia determinista.
+La API pública exporta ProfileConditionOperator para no sobrescribir el ConditionOperator existente de P5. I1 es la capa de contratos; I2 implementa el motor de coincidencia en un módulo separado. Véase [referencia de contratos I1](EFES-PROFILES.md), [referencia del motor I2](EFES-PROFILE-ENGINE.md) y [verificación v1.21](VERIFICATION-v1.21.md).
+
+
+## EFES I2 — Deterministic Emotion Profile Engine (HEA 1.21.0)
+
+I2 añade EmotionProfileEngine en src/hea/efes/core/profile_engine.py. Recibe un AppraisalProfile y el event_type explícito (P0 AppraisalProfile v1 no almacena ese campo), evalúa de manera independiente cada perfil habilitado y aplicable, y devuelve ProfileMatch con resultados MATCH, NO_MATCH o INDETERMINATE. Los perfiles simultáneos se conservan sin elegir un ganador. UNKNOWN, evidencia no permitida y procedencia insuficiente producen indeterminación; las incompatibilidades de escala se rechazan explícitamente. Las condiciones opcionales se registran pero no deciden el resultado.
+
+El motor no consume texto de conversación, no crea episodios, no ejecuta component_template, no se integra con Host/LLM/memoria/persistencia y no asigna confidence calibrada. I3 coordina sus resultados mediante EpisodeManager. Véase [referencia del motor I2](EFES-PROFILE-ENGINE.md), [matriz v1.21](INTEGRATION-MATRIX-v1.21.md) y [verificación v1.21](VERIFICATION-v1.21.md).
+
+
+## EFES I3 — Bounded Episode Manager (HEA 1.22.0)
+
+I3 incorpora EpisodeManager en src/hea/efes/core/episode_manager.py. Coordina AppraisalRunResult con ProfileMatch de I2 y las instantáneas inmutables de P2. MATCH abre episodios, NO_MATCH más reciente resuelve el activo, un MATCH nuevo supersede la revisión previa y crea otra, e INDETERMINATE no cierra episodios. La identidad event/profile/version/appraisal evita duplicados; las revisiones tardías se rechazan.
+
+El gestor admite perfiles paralelos, conserva historial en memoria con límites P3 (128 episodios, 64 activos) y 1.024 resultados idempotentes. Los lotes son atómicos y están protegidos por lock. I3 no persiste, no programa expiraciones, no actualiza automáticamente EmotionGraph, no conecta Host/LLM/memoria ni ejecuta acciones. Véase [referencia I3](EFES-EPISODE-MANAGER.md), [matriz v1.22](INTEGRATION-MATRIX-v1.22.md) y [verificación v1.22](VERIFICATION-v1.22.md).
+
+
+## EFES I4 — SentimentDisposition (HEA 1.23.0)
+
+I4 añade SentimentDisposition como disposición evaluativa computacional dirigida exclusivamente a objetos no personales declarados. NonPersonalTargetRegistry exige el registro explícito del target; conceptos, proyectos, tareas, componentes, artefactos y recursos técnicos son los tipos permitidos. Namespaces personales, de cuentas y relaciones se rechazan.
+
+SentimentEngine evalúa evidencia estructurada con política versionada: ventana temporal, estados de evidencia admitidos, cantidad mínima/máxima, caducidad y tratamiento de contradicciones. Distingue UNRESOLVED de AMBIVALENT; valence e importance son campos opcionales controlados por política y confidence no se inventa ni calibra. SentimentStore conserva revisiones inmutables, comprueba actualizaciones stale, y expone retractación, caducidad y exportación explícitas.
+
+P10 admite el estado SENTIMENT_DISPOSITIONS mediante una nueva entrada allowlist; la persistencia sigue desactivada por defecto y reutiliza EncryptedMemoryStore. I4 no analiza conversaciones, no modela personas ni apego, no se integra con Host/LLM y no ejecuta acciones. Véase [referencia I4](EFES-SENTIMENT-DISPOSITION.md), [matriz v1.23](INTEGRATION-MATRIX-v1.23.md) y [verificación v1.23](VERIFICATION-v1.23.md). La siguiente etapa es I5 — AffectiveRepresentation.

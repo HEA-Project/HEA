@@ -1,7 +1,7 @@
 # EFES P16 — Emotion Modeling Design
 
-**Fecha:** 2026-12-27  
-**Estado:** CERRADA — diseño funcional del modelado emocional  
+**Fecha:** 2026-12-27
+**Estado:** CERRADA — diseño funcional del modelado emocional
 **Base:** P14 conceptual + P15 contracts + P0–P13
 
 ## 1. Objetivo
@@ -116,3 +116,17 @@ La reevaluación requiere una nueva evidencia o una política de reappraisal exp
 - [x] Pruebas de aceptación propuestas.
 
 **Conclusión:** P16 queda cerrada como diseño. El catálogo real y sus parámetros se aprobarán experimentalmente; no se insertan etiquetas o coeficientes supuestamente universales.
+
+
+## 10. Estado de implementación — I2 e I3
+
+HEA 1.21.0 implementa la evaluación determinista de perfiles mediante EmotionProfileEngine. El llamador proporciona el event_type porque AppraisalProfile v1 no lo incluye. Cada perfil habilitado que acepta el evento se evalúa de forma independiente; el motor no elige una etiqueta ganadora. Se conserva la precedencia de INDETERMINATE ante datos requeridos incompletos, y los resultados mantienen referencias de evidencia.
+
+HEA 1.22.0 implementa EpisodeManager. El gestor coordina los resultados de I2 con las instantáneas inmutables P2, evita duplicados, permite episodios paralelos, rechaza revisiones tardías y mantiene el ciclo de vida explícito. Un MATCH nuevo supersede la revisión previa, NO_MATCH reciente la resuelve e INDETERMINATE no la cierra. La gestión es en memoria y no añade timers ni persistencia. Véase ../../docs/EFES-PROFILE-ENGINE.md y ../../docs/EFES-EPISODE-MANAGER.md.
+
+Los perfiles y episodios continúan siendo estados de ingeniería. Las pruebas sintéticas no constituyen validación psicológica.
+
+
+## 11. Verificación de aceptación de I3
+
+Los criterios de idempotencia event/profile/version/appraisal, coexistencia de perfiles, transiciones monotónicas, reappraisal con nueva evidencia, rechazo de eventos tardíos y límites activos/históricos se implementan en EpisodeManager y se verifican en tests/test_efes_episode_manager.py. La documentación de API y límites está en ../../docs/EFES-EPISODE-MANAGER.md.

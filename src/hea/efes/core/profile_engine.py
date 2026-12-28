@@ -160,6 +160,10 @@ def _evaluate_condition(
         )
 
     refs = dimension.provenance
+    if len(refs) > MAX_PROFILE_SOURCE_REFS:
+        raise ProfileEngineInputError(
+            f"dimension {condition.dimension!r} has too many provenance references"
+        )
     if dimension.status is EvidenceStatus.UNKNOWN:
         return (
             ConditionEvaluation(

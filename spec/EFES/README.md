@@ -44,17 +44,17 @@ Esta carpeta contiene la especificación conceptual, la investigación y las dec
 | P18 | Cerrada | Regulación e integración |
 | P19 | Cerrada | Preparación para implementación |
 
-P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior comenzó con I1, incluida en HEA 1.20.0.
+P14–P19 fueron hitos documentales y no modificaron el paquete ni la versión HEA 1.19.0. La implementación posterior avanzó con I1 (HEA 1.20.0), I2 (HEA 1.21.0), I3 (HEA 1.22.0) e I4 (HEA 1.23.0).
 
 ## Siguiente fase de implementación
 
 P19 recomienda implementar por incrementos pequeños:
 
 1. Contratos y validadores EmotionProfile — I1 implementado en HEA 1.20.0.
-2. EmotionProfileEngine — siguiente incremento I2.
-3. EpisodeManager.
-4. SentimentDisposition.
-5. AffectiveRepresentation.
+2. EmotionProfileEngine — I2 implementado en HEA 1.21.0; véase ../../docs/EFES-PROFILE-ENGINE.md.
+3. EpisodeManager — I3 implementado en HEA 1.22.0; véase ../../docs/EFES-EPISODE-MANAGER.md.
+4. SentimentDisposition — I4 implementado en HEA 1.23.0; véase ../../docs/EFES-SENTIMENT-DISPOSITION.md.
+5. AffectiveRepresentation — siguiente incremento I5.
 6. RegulationEngine.
 7. OperationalNeed providers.
 8. Integración, persistencia opt-in y regresión.

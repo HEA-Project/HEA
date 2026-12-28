@@ -1,7 +1,7 @@
 # EFES I1 — Emotion Profile Contracts
 
-**Release:** HEA 1.20.0  
-**Increment:** I1 — Profile contracts and validators  
+**Release:** HEA 1.20.0
+**Increment:** I1 — Profile contracts and validators
 **Status:** Implemented; contracts only
 
 ## 1. Scope
@@ -133,4 +133,4 @@ This example is a schema demonstration only. It is not registered as a default p
 
 I1 adds a dedicated synthetic test module. Its tests cover serialization round trips, deep immutability, numeric and structured conditions, UNKNOWN semantics, provenance, version rejection, catalog limits and public API compatibility.
 
-The module is not yet called by the Host or AppraisalEngine. I2 will implement deterministic evaluation of these definitions. I3 will own episode lifecycle and idempotency. Synthetic contract tests do not establish psychological validity, emotion recognition accuracy, consciousness or subjective experience.
+The profile contracts are evaluated by the separate I2 EmotionProfileEngine; I2 is not registered with Host or AppraisalEngine. I3 now coordinates matching results with P2 episode snapshots through the in-memory EpisodeManager. Synthetic contract tests do not establish psychological validity, emotion recognition accuracy, consciousness or subjective experience. See [EFES I2 — EmotionProfileEngine](EFES-PROFILE-ENGINE.md) and [EFES I3 — EpisodeManager](EFES-EPISODE-MANAGER.md).
