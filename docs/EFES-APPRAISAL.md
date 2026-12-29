@@ -180,3 +180,12 @@ Se usan eventos y observaciones sintéticos. Pasar pruebas valida contratos y co
 - Integración con LLM, memoria, GS, avatar o runtime, siempre mediante interfaces explícitas.
 
 P1 está implementado como motor de evaluación estructurada aislado. No se presenta como una teoría computacional completa de la emoción humana.
+
+
+## I12 — Esquema extendido opcional (HEA 1.31.0)
+
+El esquema predeterminado de diez dimensiones permanece sin cambios. I12 añade la función pública extended_appraisal_schema(), que produce efes.appraisal.extended v1: las diez dimensiones originales más pleasantness_estimate, urgency, outcome_importance, goal_value, social_norm_relevance y responsibility_attribution.
+
+Las seis dimensiones adicionales son opcionales; si faltan, permanecen UNKNOWN. Sus valores proceden de campos estructurados aportados por un productor autorizado. pleasantness_estimate representa una evaluación declarada de consecuencias esperadas, no un sentimiento subjetivo; urgency es urgencia operativa, no activación fisiológica; outcome_importance y goal_value no son intensidad emocional. responsibility_attribution solo acepta categorías explícitas y no calcula culpa personal.
+
+Consulte [I12 — Extended Appraisal Schema](EFES-APPRAISAL-EXTENDED.md). El esquema ampliado no altera ni migra datos de efes.appraisal.default v1.

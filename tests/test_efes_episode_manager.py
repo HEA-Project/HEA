@@ -154,7 +154,7 @@ class EpisodeManagerPublicAPITests(unittest.TestCase):
     def test_algorithm_version_is_explicit(self):
         self.assertEqual(
             EPISODE_MANAGER_ALGORITHM_VERSION,
-            "efes-episode-manager-v1",
+            "efes-episode-manager-v2",
         )
 
     def test_default_capacities_follow_graph_limits(self):

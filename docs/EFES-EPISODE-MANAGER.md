@@ -2,7 +2,7 @@
 
 **Release:** HEA 1.22.0
 **Increment:** I3 — bounded episode lifecycle and idempotency
-**Status:** Implemented; in-memory orchestration over P2/P3 and I2
+**Status:** I3 baseline implemented; optional component enrichment added by I11 (HEA 1.31.0)
 
 ## 1. Scope
 
@@ -103,7 +103,7 @@ A created episode includes the existing P2 appraisal components plus one `CONTEX
 - coverage and evidence status;
 - algorithm ID and version.
 
-Its source reference is the ProfileMatch ID, and its provenance is the ProfileMatch source-reference set. The manager does not execute or materialize `ProfileDefinition.component_template`; that template remains declarative configuration for a future integration decision.
+Its source reference is the ProfileMatch ID, and its provenance is the ProfileMatch source-reference set. The original I3 call shape remains metadata-only. I11 adds an opt-in path that accepts the exact versioned ProfileDefinition catalogue and copies its declarative component_template into a bounded CONTEXT component; it stores the template as data and never interprets or executes it. See [I11 Episode Component Enrichment](EFES-EPISODE-ENRICHMENT.md).
 
 If existing appraisal components plus the match component exceed P2's 64-component limit, the manager rejects the operation. It never silently drops a dimension or provenance reference.
 
@@ -137,6 +137,6 @@ The I3 suite is `tests/test_efes_episode_manager.py`. It covers creation, I2-to-
 
 All tests use synthetic software data. Passing them does not validate emotion recognition accuracy, psychological constructs, consciousness or subjective experience. Episode records are software state only.
 
-## 9. Next increment
+## 9. Compatibility note
 
-I3 does not implement SentimentDisposition, AffectiveRepresentation, RegulationEngine, operational needs, Host integration or persistence. I4 is the next independent increment.
+I11 extends the manager through optional keyword-only inputs. Calls that use only `process(appraisal_result, matches)` or `open_or_update(appraisal_result, matches)` retain the original behavior and create only appraisal plus ProfileMatch components. The richer path, input requirements and idempotency rules are documented in [I11 Episode Component Enrichment](EFES-EPISODE-ENRICHMENT.md).

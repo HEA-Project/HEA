@@ -67,3 +67,15 @@ EFES representa variables y procesos computacionales. No afirma experiencia subj
 
 - **P14-P19-VERIFICATION.md:** informe de cierre y verificación de la preparación para implementación.
 - **docs/EFES-PROFILES.md:** API de contratos I1; matriz y verificación de release en docs/INTEGRATION-MATRIX-v1.20.md y docs/VERIFICATION-v1.20.md.
+
+
+## Implementación posterior — I11 (HEA 1.31.0)
+
+I11 amplía EpisodeManager sin alterar las decisiones P14 ni los contratos de los incrementos previos. Materializa de forma optativa el component_template de la versión exacta de ProfileDefinition y permite adjuntar CoreAffectState, MoodState y MotivationalTendency ya validados. La composición es inmutable, acotada y transaccional; los fingerprints de idempotencia incluyen las fuentes añadidas.
+
+La materialización conserva UNKNOWN/INFERRED, valida cronología y referencias, y almacena los templates únicamente como datos declarativos. Las tendencias siguen siendo propuestas no ejecutables. No se integra todavía LM/VisionService ni se realiza inferencia sobre el estado emocional de personas. Consulte ../../docs/EFES-EPISODE-ENRICHMENT.md, ../../docs/INTEGRATION-MATRIX-v1.31.md y ../../docs/VERIFICATION-v1.31.md.
+
+
+## I12 — Esquema extendido de appraisal (HEA 1.31.0)
+
+I12 añade un schema opt-in separado, efes.appraisal.extended v1, sin cambiar efes.appraisal.default v1. Las seis dimensiones nuevas son opcionales y solo admiten observaciones estructuradas suministradas por el productor. La ausencia o invalidez conserva UNKNOWN. No son métricas fisiológicas ni escalas psicológicas humanas calibradas. Consulte ../../docs/EFES-APPRAISAL-EXTENDED.md.

@@ -206,3 +206,21 @@ I10 adds `SentimentEngine.evaluate_with_trace()`, returning the unchanged
 It reports included evidence contributions and excluded evidence IDs without
 copying source text or changing SentimentDisposition decisions. See
 [Sentiment Evaluation Trace](EFES-SENTIMENT-TRACE.md).
+
+
+## EFES I11 — Emotion Episode Component Enrichment (HEA 1.31.0)
+
+I11 extiende EpisodeManager con una ruta opcional para componer episodios a partir de fuentes tipadas ya validadas. Cuando el llamador proporciona el catálogo exacto de ProfileDefinition y event_type, el gestor incorpora component_template como un componente CONTEXT declarativo. El template se almacena como JSON; no se interpreta ni ejecuta.
+
+También pueden adjuntarse CoreAffectState (valencia y activación como componentes separados), MoodState (contexto dimensional de fondo, explícitamente técnico) y MotivationalTendency (propuestas internas no ejecutables). Cada entrada se valida frente a la identidad exacta del evento/episodio y su cronología. UNKNOWN e INFERRED se conservan.
+
+El hash de idempotencia incluye el contexto adjunto: reintentar el mismo resultado con un template, estado afectivo, revisión de ánimo o conjunto de tendencias diferente produce un conflicto en lugar de reutilizar un episodio incompatible. La llamada original de dos argumentos permanece compatible. No se añade persistencia, acciones, captura LM ni inferencia emocional de personas.
+
+Véanse [I11 — Episode Component Enrichment](EFES-EPISODE-ENRICHMENT.md), [matriz de integración 1.31](INTEGRATION-MATRIX-v1.31.md) y [verificación 1.31](VERIFICATION-v1.31.md).
+
+
+## EFES I12 — Esquema extendido de appraisal (HEA 1.31.0)
+
+I12 añade extended_appraisal_schema(), separado de efes.appraisal.default v1. El esquema opcional extended v1 conserva las diez dimensiones existentes y añade seis campos declarativos: pleasantness_estimate, urgency, outcome_importance, goal_value, social_norm_relevance y responsibility_attribution. Las seis extensiones son opcionales; si no hay observación, se conservan como UNKNOWN.
+
+Los rangos numéricos son contratos de software, no escalas humanas calibradas. pleasantness_estimate describe la valoración declarada de consecuencias esperadas, no un sentimiento; urgency es urgencia operativa y no arousal fisiológico. El motor solo consume campos estructurados de productores autorizados. Véase [I12 — Extended Appraisal Schema](EFES-APPRAISAL-EXTENDED.md).

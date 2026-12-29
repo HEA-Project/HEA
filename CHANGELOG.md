@@ -1,5 +1,16 @@
 # HEA change log
 
+## 1.31.0 — EFES Emotion Episode Enrichment and Extended Appraisal (I11–I12)
+- Added typed, immutable episode component materialization for exact versioned profile templates, CoreAffectState axes, background MoodState snapshots and MotivationalTendency proposals.
+- Added exact profile/version/event-type checks, temporal validation, deterministic component IDs and source-provenance preservation.
+- Added bounded attachment of up to 16 motivational tendencies per episode; all components remain subject to the existing P2 count and JSON-size limits.
+- Added context-sensitive idempotency fingerprints; replaying an identity with a changed profile or attached state now raises an idempotency conflict.
+- Added EpisodeManager.episode_id_for_match() so caller-driven motivation evaluation can bind proposals to the exact deterministic episode identity before the atomic episode commit.
+- Added opt-in efes.appraisal.extended v1 with six optional dimensions: pleasantness estimate, urgency, outcome importance, goal value, social-norm relevance and responsibility attribution.
+- Kept efes.appraisal.default v1 unchanged; absent extension observations remain UNKNOWN.
+- Kept templates declarative and non-executable; no automatic emotion inference, LM capture, persistence, Host action or background processing was added.
+- Preserved the original EpisodeManager two-argument call shape and corrected the package-level version declaration.
+
 ## 1.30.0 — LM/LRMM instrumentation and EFES trace expansion
 - Added per-area normalized privacy masks applied before LM frame encoding, plus frame content SHA-256, capture duration and applied-mask metadata.
 - Added LRMM cursor-to-frame coordinate mapping, normalized coordinates, frame/sample time delta and explicitly enabled bounded history summaries.

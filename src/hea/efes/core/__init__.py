@@ -94,6 +94,8 @@ from .appraisal import (
     default_appraisal_schema,
 )
 
+from .appraisal_extended import extended_appraisal_schema
+
 from .profiles import (
     PROFILE_SCHEMA_VERSION,
     PROFILE_CONTRACTS_ALGORITHM_VERSION,
@@ -141,6 +143,13 @@ from .episode_manager import (
     EpisodeManagerIdempotencyConflictError,
     EpisodeUpdateResult,
     EpisodeManager,
+)
+
+from .emotion_components import (
+    EMOTION_COMPONENTS_ALGORITHM_VERSION,
+    MAX_EPISODE_TENDENCIES,
+    EmotionComponentMaterializationError,
+    materialize_episode_components,
 )
 
 from .profile_engine import (
@@ -341,6 +350,7 @@ __all__ = [
     "PayloadFieldEvaluator",
     "build_payload_appraisal_engine",
     "default_appraisal_schema",
+    "extended_appraisal_schema",
     "SCHEMA_VERSION",
     "AffectiveEvent",
     "AppraisalDimension",
@@ -381,6 +391,10 @@ __all__ = [
     "EpisodeManagerIdempotencyConflictError",
     "EpisodeUpdateResult",
     "EpisodeManager",
+    "EMOTION_COMPONENTS_ALGORITHM_VERSION",
+    "MAX_EPISODE_TENDENCIES",
+    "EmotionComponentMaterializationError",
+    "materialize_episode_components",
     "PROFILE_ENGINE_ID",
     "PROFILE_ENGINE_ALGORITHM_VERSION",
     "PROFILE_ENGINE_PRODUCER",

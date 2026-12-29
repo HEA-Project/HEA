@@ -10,10 +10,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
+import json
+import re
 import threading
 from typing import Iterable
 
 from .appraisal import AppraisalRunResult
+from .affect import CoreAffectState
+from .emotion_components import (
+    MAX_EPISODE_TENDENCIES,
+    EmotionComponentMaterializationError,
+    materialize_episode_components,
+)
 from .episodes import (
     EmotionEpisode,
     EpisodeComponent,
@@ -24,15 +32,19 @@ from .episodes import (
     transition_episode,
 )
 from .graph import MAX_ACTIVE_EPISODES, MAX_GRAPH_EPISODES
+from .mood import MoodState
+from .motivation import MotivationalTendency
 from .profiles import (
     MAX_PROFILE_CATALOG_SIZE,
+    ProfileDefinition,
     ProfileMatch,
     ProfileMatchStatus,
 )
 
 
 EPISODE_MANAGER_ID = "efes.episode_manager"
-EPISODE_MANAGER_ALGORITHM_VERSION = "efes-episode-manager-v1"
+EPISODE_MANAGER_ALGORITHM_VERSION = "efes-episode-manager-v2"
+_SAFE_EVENT_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 MAX_PROCESSED_MATCHES = 1_024
 MAX_MANAGER_BATCH_MATCHES = MAX_PROFILE_CATALOG_SIZE
 
@@ -107,7 +119,7 @@ def _appraisal_key(match: ProfileMatch) -> _AppraisalKey:
     )
 
 
-def _semantic_signature(match: ProfileMatch) -> _Signature:
+def _semantic_signature(match: ProfileMatch, context_fingerprint: str) -> _Signature:
     """Fields that must remain identical for an idempotent replay.
 
     Evaluation timestamps and correlation IDs are metadata, not new evidence.
@@ -122,7 +134,6 @@ def _semantic_signature(match: ProfileMatch) -> _Signature:
         match.optional_dimensions,
         match.unknown_required_dimensions,
         match.condition_results,
-        match.evidence_status,
         match.source_refs,
         match.provenance,
         match.algorithm_id,
@@ -131,7 +142,27 @@ def _semantic_signature(match: ProfileMatch) -> _Signature:
         match.profile_version,
         match.confidence,
         match.diagnostics,
+        context_fingerprint,
     )
+
+
+def _context_fingerprint(
+    *,
+    profile: ProfileDefinition | None,
+    core_affect: CoreAffectState | None,
+    mood_state: MoodState | None,
+    tendencies: tuple[MotivationalTendency, ...],
+) -> str:
+    payload = {
+        "profile": None if profile is None else profile.to_dict(),
+        "core_affect": None if core_affect is None else core_affect.to_dict(),
+        "mood_state": None if mood_state is None else mood_state.to_dict(),
+        "motivational_tendencies": [item.to_dict() for item in tendencies],
+    }
+    encoded = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
 
 
 def _profile_match_component(match: ProfileMatch) -> EpisodeComponent:
@@ -288,8 +319,20 @@ class EpisodeManager:
         self,
         appraisal_result: AppraisalRunResult,
         matches: Iterable[ProfileMatch],
+        *,
+        profile_catalog: tuple[ProfileDefinition, ...] | list[ProfileDefinition] | None = None,
+        event_type: str | None = None,
+        core_affect: CoreAffectState | None = None,
+        mood_state: MoodState | None = None,
+        motivational_tendencies: tuple[MotivationalTendency, ...] | list[MotivationalTendency] = (),
     ) -> EpisodeUpdateResult:
-        """Atomically apply I2 match results to P2 episode snapshots."""
+        """Atomically create profile-enriched episode snapshots from explicit sources.
+
+        Optional sources are validated before staging. A supplied profile
+        catalogue enables declarative component-template materialization.
+        Core affect, background mood and motivational tendencies are attached
+        only when the corresponding exact match produces an episode.
+        """
         if not isinstance(appraisal_result, AppraisalRunResult):
             raise TypeError("appraisal_result must be an AppraisalRunResult")
         if not isinstance(matches, (tuple, list)):
@@ -319,6 +362,83 @@ class EpisodeManager:
                 "one process batch cannot contain duplicate profile_id/version matches"
             )
 
+        profiles_by_key: dict[tuple[str, str], ProfileDefinition] = {}
+        if profile_catalog is None:
+            if event_type is not None:
+                raise EpisodeManagerInputError("event_type requires an explicit profile_catalog")
+        else:
+            if not isinstance(profile_catalog, (tuple, list)):
+                raise EpisodeManagerInputError("profile_catalog must be a tuple or list")
+            if len(profile_catalog) > MAX_MANAGER_BATCH_MATCHES:
+                raise EpisodeManagerInputError("profile_catalog exceeds the profile catalog limit")
+            if not isinstance(event_type, str) or not _SAFE_EVENT_TYPE.fullmatch(event_type):
+                raise EpisodeManagerInputError("event_type must be a safe identifier")
+            for definition in profile_catalog:
+                if not isinstance(definition, ProfileDefinition):
+                    raise TypeError("profile_catalog must contain ProfileDefinition objects")
+                identity = (definition.profile_id, definition.version)
+                if identity in profiles_by_key:
+                    raise EpisodeManagerInputError("profile_catalog contains duplicate profile versions")
+                profiles_by_key[identity] = definition
+            for match in validated:
+                definition = profiles_by_key.get((match.profile_id, match.profile_version))
+                if definition is None:
+                    raise EpisodeManagerInputError("profile_catalog does not contain a matched profile version")
+                if not definition.enabled:
+                    raise EpisodeManagerInputError("disabled profiles cannot be materialized")
+                if event_type not in definition.valid_event_types:
+                    raise EpisodeManagerInputError("profile does not support the supplied event_type")
+                if definition.created_at > match.evaluated_at:
+                    raise EpisodeManagerInputError("profile definition postdates its ProfileMatch")
+
+        if core_affect is not None:
+            if not isinstance(core_affect, CoreAffectState):
+                raise TypeError("core_affect must be CoreAffectState or None")
+            if core_affect.source_event_id != profile.event_id:
+                raise EpisodeManagerInputError("core_affect belongs to a different event")
+            if any(
+                item.match_status is ProfileMatchStatus.MATCH
+                and core_affect.observed_at > item.evaluated_at
+                for item in validated
+            ):
+                raise EpisodeManagerInputError("core_affect cannot postdate a matching episode")
+        if mood_state is not None:
+            if not isinstance(mood_state, MoodState):
+                raise TypeError("mood_state must be MoodState or None")
+            if any(
+                item.match_status is ProfileMatchStatus.MATCH
+                and mood_state.updated_at > item.evaluated_at
+                for item in validated
+            ):
+                raise EpisodeManagerInputError("mood_state cannot postdate a matching episode")
+
+        if not isinstance(motivational_tendencies, (tuple, list)):
+            raise EpisodeManagerInputError("motivational_tendencies must be a tuple or list")
+        tendencies = tuple(motivational_tendencies)
+        if len(tendencies) > len(validated) * MAX_EPISODE_TENDENCIES:
+            raise EpisodeManagerInputError("motivational_tendencies exceeds the per-batch limit")
+        if any(not isinstance(item, MotivationalTendency) for item in tendencies):
+            raise TypeError("motivational_tendencies must contain MotivationalTendency objects")
+        tendencies_by_key: dict[_AppraisalKey, list[MotivationalTendency]] = {}
+        for tendency in tendencies:
+            match = next((
+                item for item in validated
+                if item.event_id == tendency.event_id
+                and item.appraisal_profile_id == tendency.appraisal_profile_id
+                and _stable_episode_id(_appraisal_key(item)) == tendency.episode_id
+            ), None)
+            if match is None or match.match_status is not ProfileMatchStatus.MATCH:
+                raise EpisodeManagerInputError("motivational tendency does not target a MATCH in this batch")
+            tendency_key = _appraisal_key(match)
+            if not tendency.is_valid_at(match.evaluated_at):
+                raise EpisodeManagerInputError("motivational tendency is not active at match evaluation time")
+            bucket = tendencies_by_key.setdefault(tendency_key, [])
+            if len(bucket) >= MAX_EPISODE_TENDENCIES:
+                raise EpisodeManagerInputError("too many motivational tendencies for one episode")
+            if any(item.tendency_id == tendency.tendency_id for item in bucket):
+                raise EpisodeManagerInputError("duplicate motivational tendency ID")
+            bucket.append(tendency)
+
         ordered = tuple(sorted(validated, key=lambda item: (
             item.profile_id, item.profile_version, item.match_id
         )))
@@ -339,7 +459,18 @@ class EpisodeManager:
             for match in ordered:
                 base = _base_key(match)
                 key = _appraisal_key(match)
-                signature = _semantic_signature(match)
+                profile_definition = profiles_by_key.get((match.profile_id, match.profile_version))
+                matched_tendencies = tuple(sorted(
+                    tendencies_by_key.get(key, ()), key=lambda item: item.tendency_id
+                ))
+                is_match = match.match_status is ProfileMatchStatus.MATCH
+                context_fingerprint = _context_fingerprint(
+                    profile=profile_definition,
+                    core_affect=core_affect if is_match else None,
+                    mood_state=mood_state if is_match else None,
+                    tendencies=matched_tendencies if is_match else (),
+                )
+                signature = _semantic_signature(match, context_fingerprint)
                 previous = processed.get(key)
 
                 if previous is not None:
@@ -401,6 +532,16 @@ class EpisodeManager:
                         created_at=match.evaluated_at,
                     )
                     episode = _with_match_component(episode, match)
+                    try:
+                        episode = materialize_episode_components(
+                            episode, match, profile=profile_definition,
+                            core_affect=core_affect, mood_state=mood_state,
+                            motivational_tendencies=matched_tendencies,
+                        )
+                    except EmotionComponentMaterializationError as exc:
+                        raise EpisodeManagerInputError(
+                            "could not materialize explicit episode components"
+                        ) from exc
                     episodes[episode.episode_id] = episode
                     active[base] = episode.episode_id
                     created.append(episode)
@@ -449,13 +590,36 @@ class EpisodeManager:
                 active_episodes=active_snapshot,
             )
 
+    @staticmethod
+    def episode_id_for_match(match: ProfileMatch) -> str:
+        """Return the deterministic ID a MATCH will receive if committed."""
+        if not isinstance(match, ProfileMatch):
+            raise TypeError("match must be a ProfileMatch")
+        if match.match_status is not ProfileMatchStatus.MATCH:
+            raise EpisodeManagerInputError("only MATCH results have an episode identity")
+        return _stable_episode_id(_appraisal_key(match))
+
     def open_or_update(
         self,
         appraisal_result: AppraisalRunResult,
         matches: Iterable[ProfileMatch],
+        *,
+        profile_catalog: tuple[ProfileDefinition, ...] | list[ProfileDefinition] | None = None,
+        event_type: str | None = None,
+        core_affect: CoreAffectState | None = None,
+        mood_state: MoodState | None = None,
+        motivational_tendencies: tuple[MotivationalTendency, ...] | list[MotivationalTendency] = (),
     ) -> EpisodeUpdateResult:
-        """P15 contract name for :meth:`process`; semantics are identical."""
-        return self.process(appraisal_result, matches)
+        """P15 contract entry point, extended with the optional I11 sources."""
+        return self.process(
+            appraisal_result,
+            matches,
+            profile_catalog=profile_catalog,
+            event_type=event_type,
+            core_affect=core_affect,
+            mood_state=mood_state,
+            motivational_tendencies=motivational_tendencies,
+        )
 
     def transition(
         self,

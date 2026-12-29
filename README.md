@@ -1,12 +1,27 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.30.0
+**Version:** 1.31.0
 
-**Software release:** v1.30.0 — LM Privacy Masks, LRMM Cursor Mapping/History, EFES Explainability
+**Software release:** v1.31.0 — EFES Emotion Episode Enrichment and Extended Appraisal
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
+
+## Included in v1.31.0
+
+Everything from v0.1.0–v1.30.0, plus:
+- Added opt-in I11 episode enrichment from exact, versioned EmotionProfile definitions.
+- Added I12 optional extended appraisal schema (16 dimensions), with six source-declared appraisal fields; the ten-dimension default schema remains unchanged.
+- Materialized declarative profile component templates as bounded CONTEXT components; templates remain data and are never executed.
+- Attached CoreAffectState as separate valence and arousal components while preserving UNKNOWN independently on each axis.
+- Attached explicitly supplied MoodState as background dimensional context, labelled as a technical state rather than subjective feeling.
+- Attached bounded MotivationalTendency proposals to their deterministic episode identity; they remain non-executable metadata.
+- Included profile and supplied context snapshots in the idempotency fingerprint so context changes cannot silently reuse an earlier enriched episode.
+- Preserved the original two-argument EpisodeManager API and all existing episode lifecycle rules.
+- Fixed the package-level __version__ declaration to match the released package version.
+
+See docs/EFES-EPISODE-ENRICHMENT.md, docs/EFES-APPRAISAL-EXTENDED.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.31.md and docs/VERIFICATION-v1.31.md.
 
 ## Included in v1.23.0
 
