@@ -484,3 +484,16 @@ __all__ = [
     "OperationalNeedRunResult",
     "OperationalNeedEngine",
 ]
+
+from .modulators import (
+    MAX_MODULATORS,
+    MAX_ADJUSTMENTS,
+    ModulatorPipelineError,
+    ModulatorRangeError,
+    ModulatorSignal,
+    ContextAdjustment,
+    NumericContextModulator,
+    ModulatorTrace,
+    ModulationPipelineResult,
+    ModulatorPipeline,
+)

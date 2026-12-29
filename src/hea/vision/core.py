@@ -126,6 +126,11 @@ class PillowImageLoader:
         except (OSError, RuntimeError, ValueError) as exc:
             raise VisionInputError("image path is not accessible") from exc
 
+        return self.load_bytes(raw)
+
+    def load_bytes(self, raw: bytes) -> PreparedImage:
+        if not isinstance(raw, bytes) or not raw or len(raw) > self.config.max_input_bytes:
+            raise VisionInputError("image bytes are empty or exceed max_input_bytes")
         try:
             from PIL import Image, ImageOps
         except ImportError as exc:
@@ -379,10 +384,22 @@ class VisionService:
             raise TypeError("image_loader must be PillowImageLoader")
 
     async def analyze_file(self, image_path: str | Path, prompt: str | None = None) -> VisionResult:
+        prepared = await asyncio.to_thread(self.image_loader.load, image_path)
+        return await self._analyze_prepared(prepared, prompt)
+
+    async def analyze_bytes(self, image_bytes: bytes, prompt: str | None = None) -> VisionResult:
+        """Analyze caller-supplied image bytes without creating a temporary file."""
+        prepared = await asyncio.to_thread(self.image_loader.load_bytes, image_bytes)
+        return await self._analyze_prepared(prepared, prompt)
+
+    async def _analyze_prepared(
+        self, prepared: PreparedImage, prompt: str | None = None
+    ) -> VisionResult:
+        if not isinstance(prepared, PreparedImage):
+            raise TypeError("prepared must be a PreparedImage")
         effective_prompt = self.DEFAULT_PROMPT if prompt is None else prompt
         if not isinstance(effective_prompt, str) or not effective_prompt.strip() or len(effective_prompt) > 4_000 or "\x00" in effective_prompt:
             raise VisionInputError("prompt must contain 1-4000 characters and no NUL bytes")
-        prepared = await asyncio.to_thread(self.image_loader.load, image_path)
         result = await self.backend.analyze(prepared, effective_prompt.strip())
         if not isinstance(result, VisionResult) or not result.untrusted:
             raise VisionBackendError("vision backend returned an invalid or trusted result")

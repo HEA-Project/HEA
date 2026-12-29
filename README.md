@@ -1,8 +1,8 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.27.0
+**Version:** 1.29.0
 
-**Software release:** v1.27.0 — HEA I8 Host Integration
+**Software release:** v1.29.0 — EFES Context Modulators, Sentiment Trace, LM and LRMM
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
@@ -22,6 +22,19 @@ Everything from v0.1.0–v1.22.0, plus:
 - I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
 See docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md.
+
+## Included in v1.29.0
+
+Everything from v0.1.0–v1.28.0, plus:
+- Added explicit NumericContextModulator and bounded ModulatorPipeline for structured appraisal context. UNKNOWN abstains, INFERRED propagates, provenance is extended and out-of-scale adjustments are rejected.
+- Added SentimentEngine.evaluate_with_trace() with metadata-only evidence contributions; the original proposal algorithm and SentimentDisposition schema remain unchanged.
+- Added Lorkspace Module (LM) for caller-driven, bounded screenshot capture from explicitly assigned work areas.
+- Added Lursor MiniModule (LRMM) for assigned-area cursor observation and separately opt-in pointer movement. It never clicks or types.
+- Added Linux Wayland (grim/Hyprland) and Windows (MSS/Win32) adapters, optional desktop dependencies and synthetic backend tests.
+- Added in-memory `VisionService.analyze_bytes()` so an LM frame can be passed through the existing safe image normalization path to a local VLM without a temporary file.
+- LM and LRMM remain independent optional modules; neither is automatically enabled by HEARuntime.
+
+See docs/EFES-MODULATORS.md, docs/EFES-SENTIMENT-TRACE.md, docs/LM.md, docs/LRMM.md, docs/INTEGRATION-MATRIX-v1.29.md and docs/VERIFICATION-v1.29.md.
 
 ## Included in v1.27.0
 

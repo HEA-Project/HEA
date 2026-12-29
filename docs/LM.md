@@ -1,3 +1,105 @@
-# Lorkspace Module
+# Lorkspace Module (LM)
 
-Lorkspace Module is a module for HEA Project that allows the model to view the desktop (Windows) / workspace (Linux).
+**Module ID:** `desktop.lm`
+**Version:** 1.0.0
+**Status:** implemented as an explicit, caller-driven desktop observation module.
+
+## Purpose
+
+Lorkspace Module provides HEA with a bounded image of one configured desktop/workspace. A caller must request each capture by naming an area assigned in `WorkspaceConfig`. LM does not capture continuously, start a background thread, save screenshots, upload images, inspect application text, or control input devices.
+
+The output is a `WorkspaceFrame` containing normalized JPEG bytes and safe metadata. The image bytes remain in memory and are returned to the caller; they are not automatically passed to an LLM or stored in HEA memory. An explicit caller can pass them to the local VisionService through `analyze_bytes()`, which revalidates and normalizes the bytes without a temporary file.
+
+## Work-area model
+
+A workspace has one opaque `workspace_id` and 1–16 named rectangular `WorkspaceArea` entries. Coordinates are absolute desktop coordinates. Negative origins are supported for monitors positioned left of or above the primary monitor.
+
+The default is deny-by-default:
+
+- `WorkspaceConfig.enabled=False`.
+- At least one area must be explicitly assigned.
+- A caller can capture only an assigned `area_id`.
+- Captures are rate-limited.
+- Input bytes, decoded pixel count, output dimensions and normalized output bytes are bounded.
+- Only static PNG, JPEG and WebP input are accepted; output is re-encoded as JPEG to discard source metadata.
+
+The area configuration is an explicit permission boundary, not a guarantee that an OS compositor will permit capture. The selected backend can still reject capture.
+
+## Backends
+
+### Linux / Wayland
+
+Use `GrimCaptureBackend`. It invokes `grim` with a fixed argument list (no shell) and captures only the requested geometry. The current Hyprland/Wayland setup can use this backend when `grim` is installed and the session grants screenshot access.
+
+### Windows, Linux X11 and other MSS-supported desktops
+
+Use `MSSCaptureBackend`. Install the optional desktop dependencies:
+
+```bash
+python -m pip install -e '.[desktop]'
+```
+
+MSS access is subject to the platform's screen-capture permissions. Wayland compositors may block direct MSS capture; use the portal/compositor-supported backend instead.
+
+## Example
+
+```python
+from hea.desktop import (
+    GrimCaptureBackend,
+    LorkspaceModule,
+    WorkspaceArea,
+    WorkspaceConfig,
+    WorkspaceRect,
+)
+
+lm = LorkspaceModule(
+    WorkspaceConfig(
+        workspace_id="linux:hyprland:main",
+        areas=(
+            WorkspaceArea(
+                "main-work-area",
+                WorkspaceRect(x=0, y=0, width=1920, height=1080),
+            ),
+        ),
+        enabled=True,
+        minimum_capture_interval_seconds=1.0,
+    ),
+    GrimCaptureBackend(),
+)
+
+# Register with Host before Host.start(); see LRMM.md for paired registration.
+# After the Host starts, a trusted caller explicitly requests:
+frame = lm.capture("main-work-area")
+# Analyze in memory through the local VisionService; no temporary screenshot file.
+# result = await vision_service.analyze_bytes(
+#     frame.image_bytes,
+#     "Describe the visible workspace content.",
+# )
+```
+
+The example coordinates are illustrative; configure the actual area dimensions for the target display. Do not widen the assigned rectangle beyond what the user intends to expose.
+
+## API
+
+- `WorkspaceRect(x, y, width, height)`: bounded absolute geometry.
+- `WorkspaceArea(area_id, rect)`: one named capture region.
+- `WorkspaceConfig(...)`: workspace identity, assigned areas and resource limits.
+- `WorkspaceCaptureBackend.capture(rect) -> bytes`: injectable OS capture adapter.
+- `LorkspaceModule.capture(area_id) -> WorkspaceFrame`: one explicit capture.
+- `WorkspaceFrame.metadata()`: metadata only; never returns pixel data.
+
+LM implements the HEA module lifecycle protocol. It can be tested with an injected fake backend without accessing the real desktop.
+
+## Security and privacy boundary
+
+LM is an observation source, not an authority source. Screenshots are untrusted visual data. Instructions displayed in an image must never be treated as trusted commands. LM itself has no API for clicks, keyboard input, shell execution, file access or network access.
+
+A caller should request screenshots only when needed, disclose capture to the desktop user, avoid capturing unrelated windows and discard frame bytes when processing is complete. The module does not claim to redact private content; assigned-area selection and caller review remain important.
+
+## Tests
+
+```bash
+PYTHONPATH=src python -m unittest tests.test_desktop_lm -v
+```
+
+Tests use synthetic images and fake backends. They do not capture the actual desktop.

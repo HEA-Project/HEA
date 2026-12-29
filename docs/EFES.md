@@ -190,3 +190,19 @@ The I1–I5 incremental modules are documented separately:
 - [I7 OperationalNeed](EFES-OPERATIONAL-NEEDS.md)
 
 - [I8 Host Integration](EFES-I8-HOST-INTEGRATION.md)
+
+
+## EFES I9–I10 — Context Modulators and Sentiment Trace (HEA 1.29.0)
+
+I9 implements the P0/P15/P18 modulator contract through `ModulatorSignal`,
+`ContextAdjustment`, `NumericContextModulator` and `ModulatorPipeline`.
+Context is structured, versioned and supplied explicitly by the caller.
+UNKNOWN abstains, INFERRED propagates, provenance is extended, and an
+out-of-scale adjustment is rejected rather than clamped. No modulator is
+enabled automatically. See [EFES Context Modulators](EFES-MODULATORS.md).
+
+I10 adds `SentimentEngine.evaluate_with_trace()`, returning the unchanged
+`DispositionUpdate` together with a metadata-only `SentimentEvaluationTrace`.
+It reports included evidence contributions and excluded evidence IDs without
+copying source text or changing SentimentDisposition decisions. See
+[Sentiment Evaluation Trace](EFES-SENTIMENT-TRACE.md).

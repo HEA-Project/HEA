@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hea"
-version = "1.28.0"
+version = "1.29.0"
 description = "HEA local runtime with encrypted memory, bounded affect emulation, avatar controls and local multimodal image input"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = ["cryptography>=51.0.1", "argon2-cffi>=23.1"]
 [project.optional-dependencies]
 vad-silero = ["silero-vad[onnx-cpu]>=6.2"]
 vision-image = ["Pillow>=13.0.0"]
+desktop = ["Pillow>=13.0.0", "mss>=10.0"]
 
 [project.scripts]
 hea = "hea.__main__:main"

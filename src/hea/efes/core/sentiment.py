@@ -925,6 +925,34 @@ class SentimentEngine:
             raise TypeError("registry must be a NonPersonalTargetRegistry")
         self._registry = registry
 
+    def evaluate_with_trace(
+        self,
+        target_ref: NonPersonalTarget | str,
+        evidence: tuple[SentimentEvidence, ...] | list[SentimentEvidence],
+        policy: SentimentEvaluationPolicy,
+        *,
+        previous_revision: SentimentDisposition | None = None,
+        evaluated_at: datetime,
+    ):
+        """Return the normal proposal plus a metadata-only evidence contribution trace.
+
+        The trace is diagnostic only; it does not change stance calculation,
+        confidence, storage, persistence or authorization behavior.
+        """
+        update = self.propose_update(
+            target_ref,
+            evidence,
+            policy,
+            previous_revision=previous_revision,
+            evaluated_at=evaluated_at,
+        )
+        from .sentiment_trace import SentimentEvaluationResult, SentimentEvaluationTrace
+
+        trace = SentimentEvaluationTrace.from_update(
+            update, evidence, evaluated_at=evaluated_at
+        )
+        return SentimentEvaluationResult(update=update, trace=trace)
+
     def propose_update(
         self,
         target_ref: NonPersonalTarget | str,

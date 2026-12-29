@@ -118,6 +118,26 @@ from .core import (
     validate_profile_catalog,
 )
 
+from .core.modulators import (
+    MAX_MODULATORS,
+    MAX_ADJUSTMENTS,
+    ModulatorPipelineError,
+    ModulatorRangeError,
+    ModulatorSignal,
+    ContextAdjustment,
+    NumericContextModulator,
+    ModulatorTrace,
+    ModulationPipelineResult,
+    ModulatorPipeline,
+)
+
+from .core.sentiment_trace import (
+    SentimentTraceError,
+    SentimentEvidenceContribution,
+    SentimentEvaluationTrace,
+    SentimentEvaluationResult,
+)
+
 from .core.sentiment import (
     SENTIMENT_SCHEMA_VERSION,
     SENTIMENT_ENGINE_ID,
@@ -292,6 +312,20 @@ from .core.profile_engine import (
 )
 
 __all__ = [
+    "ModulatorPipeline",
+    "ModulationPipelineResult",
+    "ModulatorTrace",
+    "NumericContextModulator",
+    "ContextAdjustment",
+    "ModulatorSignal",
+    "ModulatorRangeError",
+    "ModulatorPipelineError",
+    "MAX_ADJUSTMENTS",
+    "MAX_MODULATORS",
+    "SentimentEvaluationResult",
+    "SentimentEvaluationTrace",
+    "SentimentEvidenceContribution",
+    "SentimentTraceError",
     "MAX_ACCEPTED_POLICIES",
     "MAX_INBOX_PENDING",
     "PROPOSAL_INBOX_ALGORITHM_VERSION",
