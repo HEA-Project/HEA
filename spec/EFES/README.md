@@ -79,3 +79,8 @@ La materialización conserva UNKNOWN/INFERRED, valida cronología y referencias,
 ## I12 — Esquema extendido de appraisal (HEA 1.31.0)
 
 I12 añade un schema opt-in separado, efes.appraisal.extended v1, sin cambiar efes.appraisal.default v1. Las seis dimensiones nuevas son opcionales y solo admiten observaciones estructuradas suministradas por el productor. La ausencia o invalidez conserva UNKNOWN. No son métricas fisiológicas ni escalas psicológicas humanas calibradas. Consulte ../../docs/EFES-APPRAISAL-EXTENDED.md.
+
+
+## I13 — LM Workspace Perception Bridge (HEA 1.32.0)
+
+I13 define una conexión optativa y explícita LM → VisionService → EFES. El adaptador consume exactamente un frame de un área asignada por invocación, valida una estructura JSON cerrada de indicadores no personales y emite eventos tipados con estado INFERRED y trazabilidad de frame. Las reglas de appraisal son configuradas por el llamador; la ausencia de datos conserva UNKNOWN. No se infieren sentimientos de personas ni se activa observación en segundo plano. Consulte ../../docs/WORKSPACE-EFES-BRIDGE.md.

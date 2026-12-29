@@ -1,12 +1,26 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.31.0
+**Version:** 1.32.0
 
-**Software release:** v1.31.0 — EFES Emotion Episode Enrichment and Extended Appraisal
+**Software release:** v1.32.0 — Explicit LM → VisionService → EFES Perception Bridge
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
+
+## Included in v1.32.0
+
+Everything from v0.1.0–v1.31.0, plus:
+- Added caller-driven WorkspacePerceptionBridge connecting one assigned LM capture to the existing local VisionService and EFES.
+- Added strict hea.workspace-observation.v1 JSON parsing with six allowlisted non-personal UI indicator kinds, normalized regions, duplicate-key rejection and bounded output.
+- Added typed INFERRED perceptual observations and one provenance-bound AffectiveEvent per accepted signal.
+- Added explicit WorkspaceSignalRule mappings for event types and caller-owned appraisal values; absent dimensions remain UNKNOWN.
+- Added optional EmotionProfileEngine matching and EpisodeManager commits using an explicit profile catalogue.
+- Preserved capture duration and applied privacy-mask IDs through observation and event metadata.
+- Public bridge results exclude image bytes, prompt and free-form VLM response text.
+- Default vision backend is loopback-only; custom backends require explicit opt-in. No automatic capture, OCR, face/voice analysis, personal emotion inference, persistence, Host action or remote vision endpoint was added.
+
+See docs/WORKSPACE-EFES-BRIDGE.md, docs/INTEGRATION-MATRIX-v1.32.md and docs/VERIFICATION-v1.32.md.
 
 ## Included in v1.31.0
 

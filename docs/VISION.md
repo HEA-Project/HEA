@@ -33,3 +33,10 @@ A valid response is still only a model-generated description. It is not evidence
 - OCR quality guarantees, object-detection benchmarks or biometric recognition.
 - Automatic memory writes, EFES appraisal, avatar selection or external actions.
 - VLM weights, projector files, llama.cpp binaries or image assets.
+
+
+## I13 — Workspace Perception Bridge (HEA 1.32.0)
+
+The new desktop.efes_bridge service can supply one assigned LM frame through VisionService.analyze_bytes() and accept only a strict, bounded hea.workspace-observation.v1 JSON response containing allowlisted non-personal UI indicators. The bridge drops free-form VLM prose from its public result and does not store the image.
+
+The bridge is caller-driven and still expects the configured local loopback vision backend. It does not add screen-text extraction/OCR, face or voice analysis, emotion inference about people, background capture, persistence or action tools. See [Workspace Perception Bridge](WORKSPACE-EFES-BRIDGE.md).

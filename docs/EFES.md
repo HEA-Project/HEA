@@ -224,3 +224,12 @@ Véanse [I11 — Episode Component Enrichment](EFES-EPISODE-ENRICHMENT.md), [mat
 I12 añade extended_appraisal_schema(), separado de efes.appraisal.default v1. El esquema opcional extended v1 conserva las diez dimensiones existentes y añade seis campos declarativos: pleasantness_estimate, urgency, outcome_importance, goal_value, social_norm_relevance y responsibility_attribution. Las seis extensiones son opcionales; si no hay observación, se conservan como UNKNOWN.
 
 Los rangos numéricos son contratos de software, no escalas humanas calibradas. pleasantness_estimate describe la valoración declarada de consecuencias esperadas, no un sentimiento; urgency es urgencia operativa y no arousal fisiológico. El motor solo consume campos estructurados de productores autorizados. Véase [I12 — Extended Appraisal Schema](EFES-APPRAISAL-EXTENDED.md).
+
+
+## EFES I13 — LM Workspace Perception Bridge (HEA 1.32.0)
+
+I13 conecta la salida en memoria de LM y VisionService con el flujo de eventos de EFES. Un llamador invoca explícitamente await bridge.capture_and_evaluate(area_id). El resultado del VLM debe ser JSON estricto con una de seis categorías permitidas de indicadores de interfaz; no se acepta texto libre, OCR, identidad, expresiones de personas ni estados mentales.
+
+Cada indicador aceptado produce un AffectiveEvent con evidencia INFERRED y procedencia ligada al frame. WorkspaceSignalRule permite configurar explícitamente el tipo de evento y valores de appraisal desde las reglas del proyecto; los campos que no se configuran permanecen UNKNOWN. De forma optativa, los eventos pasan por EmotionProfileEngine y EpisodeManager, siempre con un catálogo explícito de perfiles.
+
+La imagen y la prosa del VLM no se incluyen en los resultados públicos ni se guardan en memoria. No se habilita captura automática, acción del Host ni evaluación de sentimientos humanos. Véase [Workspace Perception Bridge](WORKSPACE-EFES-BRIDGE.md).

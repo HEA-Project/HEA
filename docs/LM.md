@@ -142,3 +142,12 @@ Masks are an explicit configuration aid, not automatic sensitive-data
 detection. They do not identify personal information on their own, and a
 misconfigured mask can leave content visible. Define conservative areas,
 inspect results, and do not treat the digest as a substitute for review.
+
+
+## I13 — Explicit EFES perception bridge (HEA 1.32.0)
+
+WorkspacePerceptionBridge can consume one LM WorkspaceFrame through the existing VisionService.analyze_bytes() API. The bridge does not change LM lifecycle or capture policy: each operation is a caller-requested capture_and_evaluate(area_id) and therefore still obeys enabled state, assigned areas, privacy masks and capture rate limits.
+
+The resulting public observation carries frame identity/hash, geometry, capture duration and applied-mask identifiers, but no pixels. The VLM response is parsed as strict hea.workspace-observation.v1 JSON; free-form prose, extra fields, duplicate keys, unknown signal kinds and invalid regions are rejected. Only six non-personal UI-indicator categories are accepted.
+
+See [Workspace Perception Bridge](WORKSPACE-EFES-BRIDGE.md) for the explicit LM → VisionService → EFES flow and configuration.

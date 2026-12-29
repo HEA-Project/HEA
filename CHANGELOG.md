@@ -1,5 +1,15 @@
 # HEA change log
 
+## 1.32.0 — Explicit LM → VisionService → EFES Perception Bridge (I13)
+- Added desktop.efes_bridge v1.0.0 as a caller-driven one-shot composition of an assigned LM capture, the existing VisionService and EFES.
+- Added strict hea.workspace-observation.v1 JSON parsing, six allowlisted UI-indicator signal kinds, normalized bounding regions, a 16-signal limit, duplicate-key rejection and fail-closed handling of malformed or free-form model output.
+- Added typed INFERRED perceptual observations and one provenance-bound AffectiveEvent/AppraisalRunResult per accepted visual signal.
+- Added explicit WorkspaceSignalRule mappings from UI indicator kinds to event types and caller-owned appraisal values; missing dimensions remain UNKNOWN.
+- Added optional EmotionProfileEngine matching and EpisodeManager commits that require an explicitly supplied profile catalogue.
+- Preserved LM frame hashes, dimensions, capture duration and applied privacy-mask identifiers without retaining screenshot bytes or VLM prose in public results.
+- Restricted the default bridge to the loopback-only LlamaCppVisionBackend; custom backends require an explicit caller opt-in. Kept LM capture explicit, assigned-area limited, rate-limited and in-memory; no background polling, OCR, personal emotion inference, avatar action, memory persistence or remote vision transport was added.
+- Added synthetic pipeline tests for successful event-to-episode processing, invalid JSON, privacy lineage, uncertainty and permission boundaries.
+
 ## 1.31.0 — EFES Emotion Episode Enrichment and Extended Appraisal (I11–I12)
 - Added typed, immutable episode component materialization for exact versioned profile templates, CoreAffectState axes, background MoodState snapshots and MotivationalTendency proposals.
 - Added exact profile/version/event-type checks, temporal validation, deterministic component IDs and source-provenance preservation.
