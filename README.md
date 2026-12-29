@@ -1,8 +1,8 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.29.0
+**Version:** 1.30.0
 
-**Software release:** v1.29.0 — EFES Context Modulators, Sentiment Trace, LM and LRMM
+**Software release:** v1.30.0 — LM Privacy Masks, LRMM Cursor Mapping/History, EFES Explainability
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
@@ -22,6 +22,20 @@ Everything from v0.1.0–v1.22.0, plus:
 - I1–I3 and the P5 ConditionOperator public API remain compatible; no new runtime dependency was added.
 
 See docs/EFES-SENTIMENT-DISPOSITION.md, docs/EFES-PROFILES.md, docs/EFES-PROFILE-ENGINE.md, docs/EFES-EPISODE-MANAGER.md, docs/INTEGRATION-MATRIX-v1.23.md and docs/VERIFICATION-v1.23.md. Earlier I1–I3 verification reports remain in docs/VERIFICATION-v1.20.md through docs/VERIFICATION-v1.22.md.
+
+## Included in v1.30.0
+
+Everything from v0.1.0–v1.29.0, plus:
+- Added normalized per-area privacy masks to LM. Masks are applied before JPEG encoding, and their identifiers are recorded in frame metadata.
+- Added capture SHA-256 digest and elapsed capture duration to WorkspaceFrame metadata.
+- Added explicit coordinate mapping from desktop cursor positions to frame pixels and normalized coordinates.
+- Added opt-in, bounded, in-memory cursor sampling history and path/speed summaries. History is disabled by default and cleared on LRMM shutdown.
+- Added reason-coded EFES modulator abstentions, one-based stage indices, explicit outcomes and a stable SHA-256 fingerprint for the ordered modulator configuration.
+- Added continuity validation across the profile chain reported by ModulationPipelineResult.
+- Extended sentiment traces with reason-coded evidence exclusions, including simultaneous reasons when an item is both stale and disallowed by policy.
+- Kept all new behavior explicit and opt-in; no background capture, cursor polling, memory persistence, automatic emotional modulation or action execution was added.
+
+See docs/LM.md, docs/LRMM.md, docs/EFES-MODULATORS.md, docs/EFES-SENTIMENT-TRACE.md, docs/INTEGRATION-MATRIX-v1.30.md and docs/VERIFICATION-v1.30.md.
 
 ## Included in v1.29.0
 

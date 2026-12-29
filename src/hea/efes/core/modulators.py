@@ -7,6 +7,8 @@ actions. Coefficients are engineering parameters, not calibrated psychology.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import math
@@ -240,6 +242,8 @@ class ModulatorTrace:
     changed_dimensions: tuple[str, ...]
     skipped_unknown_dimensions: tuple[str, ...]
     algorithm_version: str
+    stage_index: int = 1
+    skipped_reasons: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("modulator_id", "input_profile_id", "output_profile_id", "algorithm_version"):
@@ -252,14 +256,46 @@ class ModulatorTrace:
             raise ModulatorPipelineError("trace dimension names must be unique")
         if set(changed) & set(skipped):
             raise ModulatorPipelineError("a dimension cannot be both changed and skipped")
+        if isinstance(self.stage_index, bool) or not isinstance(self.stage_index, int) or self.stage_index < 1:
+            raise ModulatorPipelineError("stage_index must be a positive integer")
+        reasons = tuple(tuple(item) for item in self.skipped_reasons)
+        if reasons:
+            if any(
+                len(item) != 2
+                or not isinstance(item[0], str)
+                or not _DIMENSION.fullmatch(item[0])
+                or not isinstance(item[1], str)
+                or item[1] not in {
+                    "target_unknown", "context_unknown", "target_and_context_unknown"
+                }
+                for item in reasons
+            ):
+                raise ModulatorPipelineError("skipped_reasons contain an unknown reason code")
+            if len({item[0] for item in reasons}) != len(reasons) or {item[0] for item in reasons} != set(skipped):
+                raise ModulatorPipelineError("skipped_reasons must describe every skipped dimension exactly once")
+        elif skipped:
+            # Compatibility for callers constructing traces without reason metadata.
+            reasons = tuple((name, "target_and_context_unknown") for name in skipped)
         object.__setattr__(self, "changed_dimensions", changed)
         object.__setattr__(self, "skipped_unknown_dimensions", skipped)
+        object.__setattr__(self, "skipped_reasons", reasons)
+
+    @property
+    def outcome(self) -> str:
+        if self.changed_dimensions and self.skipped_unknown_dimensions:
+            return "partially_applied"
+        if self.changed_dimensions:
+            return "applied"
+        if self.skipped_unknown_dimensions:
+            return "abstained"
+        return "no_change"
 
 
 @dataclass(frozen=True, slots=True)
 class ModulationPipelineResult:
     profile: AppraisalProfile
     traces: tuple[ModulatorTrace, ...]
+    pipeline_fingerprint: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.profile, AppraisalProfile):
@@ -267,6 +303,22 @@ class ModulationPipelineResult:
         traces = tuple(self.traces)
         if any(not isinstance(item, ModulatorTrace) for item in traces):
             raise TypeError("traces must contain ModulatorTrace objects")
+        previous_output = None
+        for expected_index, trace in enumerate(traces, start=1):
+            if trace.stage_index != expected_index:
+                raise ModulatorPipelineError("trace stages must use contiguous one-based indexes")
+            if previous_output is not None and trace.input_profile_id != previous_output:
+                raise ModulatorPipelineError("trace profile chain is discontinuous")
+            previous_output = trace.output_profile_id
+        if traces and traces[-1].output_profile_id != self.profile.profile_id:
+            raise ModulatorPipelineError("final trace output does not match pipeline result profile")
+        fingerprint = self.pipeline_fingerprint
+        if fingerprint and (
+            not isinstance(fingerprint, str)
+            or len(fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in fingerprint)
+        ):
+            raise ModulatorPipelineError("pipeline_fingerprint must be a lowercase SHA-256 hex digest")
         object.__setattr__(self, "traces", traces)
 
 
@@ -285,7 +337,36 @@ class ModulatorPipeline:
             ids.append(spec.modulator_id)
         if len(ids) != len(set(ids)):
             raise ModulatorPipelineError("modulator IDs must be unique")
+        manifest = []
+        for item in items:
+            spec = item.spec
+            entry = {
+                "modulator_id": spec.modulator_id,
+                "version": spec.version,
+                "algorithm_version": spec.algorithm_version,
+                "input_keys": list(spec.input_keys),
+                "target_dimensions": list(spec.target_dimensions),
+                "implementation": f"{type(item).__module__}.{type(item).__qualname__}",
+            }
+            adjustments = getattr(item, "adjustments", None)
+            if adjustments is not None:
+                entry["adjustments"] = [
+                    {
+                        "target_dimension": adjustment.target_dimension,
+                        "signal_key": adjustment.signal_key,
+                        "gain": adjustment.gain,
+                    }
+                    for adjustment in adjustments
+                ]
+            manifest.append(entry)
+        canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        self._fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         self._modulators = items
+
+    @property
+    def fingerprint(self) -> str:
+        """Stable digest of the ordered module configuration, not the input data."""
+        return self._fingerprint
 
     def run(self, profile: AppraisalProfile, contexts: Mapping[str, Mapping[str, Any]]) -> ModulationPipelineResult:
         if not isinstance(profile, AppraisalProfile):
@@ -296,7 +377,7 @@ class ModulatorPipeline:
             raise ModulatorPipelineError("contexts must provide exactly one mapping per configured modulator")
         current = profile
         traces: list[ModulatorTrace] = []
-        for modulator in self._modulators:
+        for stage_index, modulator in enumerate(self._modulators, start=1):
             spec = modulator.spec
             context = contexts[spec.modulator_id]
             updated = apply_modulator(modulator, current, context)
@@ -304,12 +385,17 @@ class ModulatorPipeline:
                 key for key in current.dimensions
                 if current.dimensions[key] != updated.dimensions[key]
             ))
-            skipped = tuple(sorted(
-                adjustment.target_dimension
-                for adjustment in getattr(modulator, "adjustments", ())
-                if current.dimensions[adjustment.target_dimension].status is EvidenceStatus.UNKNOWN
-                or ModulatorSignal.from_dict(context[adjustment.signal_key]).status is EvidenceStatus.UNKNOWN
-            ))
+            reason_map: dict[str, str] = {}
+            for adjustment in getattr(modulator, "adjustments", ()):
+                target_unknown = current.dimensions[adjustment.target_dimension].status is EvidenceStatus.UNKNOWN
+                signal_unknown = ModulatorSignal.from_dict(context[adjustment.signal_key]).status is EvidenceStatus.UNKNOWN
+                if target_unknown or signal_unknown:
+                    reason_map[adjustment.target_dimension] = (
+                        "target_and_context_unknown" if target_unknown and signal_unknown
+                        else "target_unknown" if target_unknown
+                        else "context_unknown"
+                    )
+            skipped = tuple(sorted(reason_map))
             traces.append(ModulatorTrace(
                 modulator_id=spec.modulator_id,
                 input_profile_id=current.profile_id,
@@ -317,6 +403,8 @@ class ModulatorPipeline:
                 changed_dimensions=changed,
                 skipped_unknown_dimensions=skipped,
                 algorithm_version=spec.algorithm_version,
+                stage_index=stage_index,
+                skipped_reasons=tuple((name, reason_map[name]) for name in skipped),
             ))
             current = updated
-        return ModulationPipelineResult(current, tuple(traces))
+        return ModulationPipelineResult(current, tuple(traces), self._fingerprint)

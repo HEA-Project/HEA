@@ -3,11 +3,13 @@ from .lm import (
     LorkspaceModule, WorkspaceArea, WorkspaceBackendError,
     WorkspaceCaptureBackend, WorkspaceConfigurationError,
     WorkspaceDependencyError, WorkspaceError, WorkspaceFrame,
-    WorkspaceRect, WorkspaceConfig, GrimCaptureBackend, MSSCaptureBackend,
+    WorkspaceRect, WorkspaceConfig, WorkspacePrivacyMask,
+    GrimCaptureBackend, MSSCaptureBackend,
 )
 from .lrmm import (
     CursorBackend, CursorConfig, CursorError, CursorOutsideAssignedAreaError,
-    CursorPermissionError, CursorSnapshot, CursorTheme, CursorThemeError,
+    CursorPermissionError, CursorSnapshot, CursorFramePosition,
+    CursorMotionSummary, CursorHistory, CursorTheme, CursorThemeError,
     HyprlandCursorBackend, LRMM, Win32CursorBackend,
 )
 from .integration import register_desktop_modules
@@ -16,10 +18,11 @@ __all__ = [
     "LorkspaceModule", "WorkspaceArea", "WorkspaceBackendError",
     "WorkspaceCaptureBackend", "WorkspaceConfigurationError",
     "WorkspaceDependencyError", "WorkspaceError", "WorkspaceFrame",
-    "WorkspaceRect", "WorkspaceConfig", "GrimCaptureBackend",
+    "WorkspaceRect", "WorkspaceConfig", "WorkspacePrivacyMask", "GrimCaptureBackend",
     "MSSCaptureBackend", "CursorBackend", "CursorConfig", "CursorError",
     "CursorOutsideAssignedAreaError", "CursorPermissionError",
-    "CursorSnapshot", "CursorTheme", "CursorThemeError",
+    "CursorSnapshot", "CursorFramePosition", "CursorMotionSummary",
+    "CursorHistory", "CursorTheme", "CursorThemeError",
     "HyprlandCursorBackend", "LRMM", "Win32CursorBackend",
     "register_desktop_modules",
 ]

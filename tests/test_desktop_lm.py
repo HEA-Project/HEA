@@ -7,7 +7,7 @@ import unittest
 
 from hea.desktop.lm import (
     LorkspaceModule, WorkspaceArea, WorkspaceBackendError,
-    WorkspaceConfig, WorkspacePermissionError, WorkspaceRect,
+    WorkspaceConfig, WorkspacePermissionError, WorkspacePrivacyMask, WorkspaceRect,
 )
 
 
@@ -61,6 +61,37 @@ class LorkspaceModuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("image_bytes", frame.metadata())
         self.assertEqual(frame.metadata()["image_size_bytes"], len(frame.image_bytes))
         self.assertEqual(self.backend.rects, [self.area.rect])
+
+    async def test_privacy_masks_are_applied_before_frame_is_returned(self):
+        area = WorkspaceArea(
+            "masked",
+            WorkspaceRect(0, 0, 640, 480),
+            privacy_masks=(
+                WorkspacePrivacyMask("mask:private-panel", 0.25, 0.25, 0.5, 0.5),
+            ),
+        )
+        module = LorkspaceModule(
+            WorkspaceConfig("workspace:masked", (area,), enabled=True),
+            FakeCaptureBackend(png_bytes()),
+            clock=lambda: self.now,
+            monotonic=lambda: self.tick[0],
+        )
+        await module.start(FakeContext())
+        frame = module.capture("masked")
+        from PIL import Image
+        image = Image.open(BytesIO(frame.image_bytes)).convert("RGB")
+        redacted = image.getpixel((16, 12))
+        visible = image.getpixel((2, 2))
+        self.assertLess(max(redacted), 80)
+        self.assertGreater(max(visible), 30)
+        self.assertEqual(frame.privacy_masks_applied, ("mask:private-panel",))
+        self.assertEqual(frame.metadata()["privacy_masks_applied"], ["mask:private-panel"])
+        self.assertEqual(frame.metadata()["content_sha256"], frame.content_sha256)
+        self.assertEqual(len(frame.content_sha256), 64)
+
+    async def test_privacy_mask_rejects_out_of_bounds_geometry(self):
+        with self.assertRaises(Exception):
+            WorkspacePrivacyMask("mask:invalid", 0.8, 0.1, 0.3, 0.2)
 
     async def test_unknown_area_is_rejected_before_backend(self):
         with self.assertRaises(WorkspacePermissionError):

@@ -156,6 +156,24 @@ class NumericContextModulatorTests(unittest.TestCase):
         self.assertAlmostEqual(result.profile.dimensions["goal_congruence"].value, 0.3)
         self.assertAlmostEqual(result.profile.dimensions["novelty"].value, 0.45)
 
+    def test_trace_explains_abstention_and_pipeline_fingerprint(self):
+        pipeline = ModulatorPipeline((make_modulator(),))
+        result = pipeline.run(
+            make_profile(),
+            {"modulator:context": context(make_signal(status=EvidenceStatus.UNKNOWN))},
+        )
+        trace = result.traces[0]
+        self.assertEqual(trace.stage_index, 1)
+        self.assertEqual(trace.outcome, "abstained")
+        self.assertEqual(trace.skipped_reasons, (("goal_congruence", "context_unknown"),))
+        self.assertEqual(result.pipeline_fingerprint, pipeline.fingerprint)
+        self.assertEqual(len(result.pipeline_fingerprint), 64)
+
+    def test_pipeline_fingerprint_changes_when_configuration_changes(self):
+        first = ModulatorPipeline((make_modulator(gain=0.1),))
+        second = ModulatorPipeline((make_modulator(gain=0.2),))
+        self.assertNotEqual(first.fingerprint, second.fingerprint)
+
     def test_pipeline_requires_exact_context_set(self):
         pipeline = ModulatorPipeline((make_modulator(),))
         with self.assertRaises(ModulatorPipelineError):

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -83,14 +84,62 @@ class WorkspaceRect:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspacePrivacyMask:
+    """Solid privacy mask expressed in normalized coordinates within one area."""
+
+    mask_id: str
+    x: float
+    y: float
+    width: float
+    height: float
+    fill_color: tuple[int, int, int] = (12, 14, 20)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "mask_id", _identifier(self.mask_id, "mask_id"))
+        for name in ("x", "y", "width", "height"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise WorkspaceConfigurationError(f"{name} must be a finite normalized number")
+            value = float(value)
+            if not math.isfinite(value):
+                raise WorkspaceConfigurationError(f"{name} must be finite")
+            object.__setattr__(self, name, value)
+        if not (0.0 <= self.x < 1.0 and 0.0 <= self.y < 1.0):
+            raise WorkspaceConfigurationError("privacy mask origin must be within [0, 1)")
+        if not (0.0 < self.width <= 1.0 and 0.0 < self.height <= 1.0):
+            raise WorkspaceConfigurationError("privacy mask size must be within (0, 1]")
+        if self.x + self.width > 1.0 or self.y + self.height > 1.0:
+            raise WorkspaceConfigurationError("privacy mask must remain inside its assigned area")
+        color = self.fill_color
+        if not isinstance(color, (tuple, list)) or len(color) != 3:
+            raise WorkspaceConfigurationError("fill_color must contain three RGB channels")
+        normalized = []
+        for channel in color:
+            if isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel <= 255:
+                raise WorkspaceConfigurationError("RGB channels must be integers in [0, 255]")
+            normalized.append(channel)
+        object.__setattr__(self, "fill_color", tuple(normalized))
+
+
+@dataclass(frozen=True, slots=True)
 class WorkspaceArea:
     area_id: str
     rect: WorkspaceRect
+    privacy_masks: tuple[WorkspacePrivacyMask, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "area_id", _identifier(self.area_id, "area_id"))
         if not isinstance(self.rect, WorkspaceRect):
             raise WorkspaceConfigurationError("rect must be a WorkspaceRect")
+        if not isinstance(self.privacy_masks, (tuple, list)) or len(self.privacy_masks) > 16:
+            raise WorkspaceConfigurationError("privacy_masks must contain at most 16 masks")
+        masks = tuple(self.privacy_masks)
+        if any(not isinstance(item, WorkspacePrivacyMask) for item in masks):
+            raise WorkspaceConfigurationError("privacy_masks must contain WorkspacePrivacyMask objects")
+        mask_ids = [item.mask_id for item in masks]
+        if len(mask_ids) != len(set(mask_ids)):
+            raise WorkspaceConfigurationError("privacy mask IDs must be unique within an area")
+        object.__setattr__(self, "privacy_masks", masks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +200,8 @@ class WorkspaceFrame:
     mime_type: str
     width: int
     height: int
+    capture_duration_ms: float = 0.0
+    privacy_masks_applied: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "frame_id", _identifier(self.frame_id, "frame_id"))
@@ -164,6 +215,19 @@ class WorkspaceFrame:
         for name, value in (("width", self.width), ("height", self.height)):
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 8192:
                 raise WorkspaceBackendError(f"{name} is outside its permitted range")
+        duration = self.capture_duration_ms
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(float(duration)) or not 0.0 <= duration <= 120_000.0:
+            raise WorkspaceBackendError("capture_duration_ms must be finite and in [0, 120000]")
+        object.__setattr__(self, "capture_duration_ms", float(duration))
+        masks = tuple(self.privacy_masks_applied)
+        if any(not isinstance(item, str) or not item for item in masks) or len(masks) != len(set(masks)):
+            raise WorkspaceBackendError("privacy_masks_applied must contain unique non-empty IDs")
+        object.__setattr__(self, "privacy_masks_applied", masks)
+
+    @property
+    def content_sha256(self) -> str:
+        """Digest of the normalized image bytes; does not expose image content."""
+        return hashlib.sha256(self.image_bytes).hexdigest()
 
     def metadata(self) -> dict[str, object]:
         return {
@@ -171,6 +235,9 @@ class WorkspaceFrame:
             "area_id": self.area_id, "captured_at": self.captured_at.isoformat(),
             "mime_type": self.mime_type, "width": self.width, "height": self.height,
             "image_size_bytes": len(self.image_bytes),
+            "content_sha256": self.content_sha256,
+            "capture_duration_ms": self.capture_duration_ms,
+            "privacy_masks_applied": list(self.privacy_masks_applied),
         }
 
 
@@ -267,7 +334,7 @@ class MSSCaptureBackend:
 class LorkspaceModule:
     """Explicit caller-driven workspace capture module."""
     module_id = "desktop.lm"
-    module_version = "1.0.0"
+    module_version = "1.1.0"
 
     def __init__(self, config: WorkspaceConfig, backend: WorkspaceCaptureBackend, *, clock=None, monotonic=None) -> None:
         if not isinstance(config, WorkspaceConfig):
@@ -313,15 +380,22 @@ class LorkspaceModule:
             raise WorkspaceBackendError("workspace backend failed") from exc
         if not isinstance(raw, bytes) or not raw or len(raw) > self.config.max_capture_bytes:
             raise WorkspaceBackendError("capture is empty or exceeds max_capture_bytes")
-        image_bytes, width, height = self._normalize(raw)
-        self._last_capture = now_mono
+        image_bytes, width, height, applied_masks = self._normalize(raw, area=area)
+        finished_mono = float(self._monotonic())
+        if not math.isfinite(finished_mono):
+            raise WorkspaceBackendError("capture monotonic clock returned a non-finite value")
+        duration_ms = max(0.0, finished_mono - now_mono) * 1000.0
+        self._last_capture = finished_mono
         return WorkspaceFrame(
             frame_id=f"frame:{uuid4()}", workspace_id=self.config.workspace_id,
             area_id=area.area_id, captured_at=captured_at, image_bytes=image_bytes,
             mime_type="image/jpeg", width=width, height=height,
+            capture_duration_ms=duration_ms, privacy_masks_applied=applied_masks,
         )
 
-    def _normalize(self, raw: bytes) -> tuple[bytes, int, int]:
+    def _normalize(
+        self, raw: bytes, *, area: WorkspaceArea | None = None
+    ) -> tuple[bytes, int, int, tuple[str, ...]]:
         try:
             from PIL import Image, ImageOps
         except ImportError as exc:
@@ -343,12 +417,23 @@ class LorkspaceModule:
                     image.thumbnail((self.config.max_dimension, self.config.max_dimension), Image.Resampling.LANCZOS)
                     clean = Image.new("RGB", image.size)
                     clean.paste(image)
+                    applied_masks: list[str] = []
+                    if area is not None and area.privacy_masks:
+                        from PIL import ImageDraw
+                        draw = ImageDraw.Draw(clean)
+                        for mask in area.privacy_masks:
+                            left = max(0, min(clean.width - 1, int(math.floor(mask.x * clean.width))))
+                            top = max(0, min(clean.height - 1, int(math.floor(mask.y * clean.height))))
+                            right = max(left + 1, min(clean.width, int(math.ceil((mask.x + mask.width) * clean.width))))
+                            bottom = max(top + 1, min(clean.height, int(math.ceil((mask.y + mask.height) * clean.height))))
+                            draw.rectangle((left, top, right - 1, bottom - 1), fill=mask.fill_color)
+                            applied_masks.append(mask.mask_id)
                     output = BytesIO()
                     clean.save(output, format="JPEG", quality=self.config.jpeg_quality, optimize=True)
                     data = output.getvalue()
                     if not data or len(data) > self.config.max_output_bytes:
                         raise WorkspaceBackendError("normalized screenshot exceeds max_output_bytes")
-                    return data, clean.width, clean.height
+                    return data, clean.width, clean.height, tuple(applied_masks)
         except WorkspaceError:
             raise
         except Exception as exc:

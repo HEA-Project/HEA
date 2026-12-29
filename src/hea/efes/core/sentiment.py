@@ -949,7 +949,7 @@ class SentimentEngine:
         from .sentiment_trace import SentimentEvaluationResult, SentimentEvaluationTrace
 
         trace = SentimentEvaluationTrace.from_update(
-            update, evidence, evaluated_at=evaluated_at
+            update, evidence, policy, evaluated_at=evaluated_at
         )
         return SentimentEvaluationResult(update=update, trace=trace)
 

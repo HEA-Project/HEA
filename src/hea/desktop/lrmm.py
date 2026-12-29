@@ -50,6 +50,7 @@ class CursorConfig:
     allow_movement: bool = False
     max_moves_per_second: int = 8
     theme_name: str = "Bibata-Modern-Ice"
+    history_capacity: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool) or not isinstance(self.allow_movement, bool):
@@ -58,6 +59,8 @@ class CursorConfig:
             raise CursorError("max_moves_per_second must be an integer in [1, 30]")
         if self.theme_name != "Bibata-Modern-Ice":
             raise CursorThemeError("only the bundled Bibata-Modern-Ice theme is currently supported")
+        if isinstance(self.history_capacity, bool) or not isinstance(self.history_capacity, int) or not 0 <= self.history_capacity <= 512:
+            raise CursorError("history_capacity must be 0 (disabled) or within [1, 512]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +82,110 @@ class CursorSnapshot:
                 raise CursorError(f"{name} must be an integer desktop coordinate")
         if not isinstance(self.icon_name, str) or self.icon_name not in CursorTheme.ALLOWED_ICONS:
             raise CursorThemeError("unsupported cursor icon")
+
+
+@dataclass(frozen=True, slots=True)
+class CursorFramePosition:
+    """Pointer mapped from desktop coordinates into one normalized LM frame."""
+
+    frame_id: str
+    workspace_id: str
+    area_id: str
+    x_px: int
+    y_px: int
+    normalized_x: float
+    normalized_y: float
+    frame_time_delta_ms: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name in ("frame_id", "workspace_id", "area_id"):
+            object.__setattr__(self, name, _identifier(getattr(self, name), name))
+        for name in ("x_px", "y_px"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise CursorError(f"{name} must be a non-negative integer")
+        for name in ("normalized_x", "normalized_y"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not 0.0 <= value < 1.0:
+                raise CursorError(f"{name} must be finite and in [0, 1)")
+        delta = self.frame_time_delta_ms
+        if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not math.isfinite(float(delta)) or abs(float(delta)) > 120_000.0:
+            raise CursorError("frame_time_delta_ms must be finite and within +/-120000")
+
+
+@dataclass(frozen=True, slots=True)
+class CursorMotionSummary:
+    sample_count: int
+    elapsed_seconds: float
+    path_length_pixels: float
+    displacement_pixels: float
+    average_speed_pixels_per_second: float
+    maximum_segment_speed_pixels_per_second: float
+
+    def __post_init__(self) -> None:
+        if isinstance(self.sample_count, bool) or not isinstance(self.sample_count, int) or self.sample_count < 0:
+            raise CursorError("sample_count must be a non-negative integer")
+        for name in (
+            "elapsed_seconds", "path_length_pixels", "displacement_pixels",
+            "average_speed_pixels_per_second", "maximum_segment_speed_pixels_per_second",
+        ):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+                raise CursorError(f"{name} must be a finite non-negative number")
+
+
+class CursorHistory:
+    """Bounded in-memory history populated only by explicit observe() calls."""
+
+    def __init__(self, capacity: int) -> None:
+        if isinstance(capacity, bool) or not isinstance(capacity, int) or not 1 <= capacity <= 512:
+            raise CursorError("cursor history capacity must be in [1, 512]")
+        self.capacity = capacity
+        self._samples: list[CursorSnapshot] = []
+
+    @property
+    def samples(self) -> tuple[CursorSnapshot, ...]:
+        return tuple(self._samples)
+
+    def append(self, snapshot: CursorSnapshot) -> None:
+        if not isinstance(snapshot, CursorSnapshot):
+            raise TypeError("snapshot must be a CursorSnapshot")
+        if self._samples:
+            previous = self._samples[-1]
+            if previous.workspace_id != snapshot.workspace_id:
+                raise CursorError("cursor history cannot mix workspaces")
+            if snapshot.observed_at < previous.observed_at:
+                raise CursorError("cursor history timestamps must be non-decreasing")
+        self._samples.append(snapshot)
+        if len(self._samples) > self.capacity:
+            del self._samples[:len(self._samples) - self.capacity]
+
+    def clear(self) -> None:
+        self._samples.clear()
+
+    def summarize(self) -> CursorMotionSummary:
+        if len(self._samples) < 2:
+            return CursorMotionSummary(len(self._samples), 0.0, 0.0, 0.0, 0.0, 0.0)
+        first, last = self._samples[0], self._samples[-1]
+        elapsed = max(0.0, (last.observed_at - first.observed_at).total_seconds())
+        path = 0.0
+        max_speed = 0.0
+        for left, right in zip(self._samples, self._samples[1:]):
+            distance = math.hypot(right.x - left.x, right.y - left.y)
+            path += distance
+            seconds = (right.observed_at - left.observed_at).total_seconds()
+            if seconds > 0:
+                max_speed = max(max_speed, distance / seconds)
+        displacement = math.hypot(last.x - first.x, last.y - first.y)
+        average = path / elapsed if elapsed > 0 else 0.0
+        return CursorMotionSummary(
+            sample_count=len(self._samples),
+            elapsed_seconds=elapsed,
+            path_length_pixels=path,
+            displacement_pixels=displacement,
+            average_speed_pixels_per_second=average,
+            maximum_segment_speed_pixels_per_second=max_speed,
+        )
 
 
 class CursorBackend:
@@ -216,7 +323,7 @@ class Win32CursorBackend(CursorBackend):
 
 class LRMM:
     module_id = "desktop.lrmm"
-    module_version = "1.0.0"
+    module_version = "1.1.0"
 
     def __init__(self, lm: LorkspaceModule, backend: CursorBackend, config: CursorConfig | None = None, *, theme: CursorTheme | None = None, clock=None, monotonic=None) -> None:
         if not isinstance(lm, LorkspaceModule):
@@ -232,6 +339,7 @@ class LRMM:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._monotonic = monotonic or time.monotonic
         self._last_move: float | None = None
+        self.history = CursorHistory(self.config.history_capacity) if self.config.history_capacity else None
         self.running = False
 
     async def start(self, context) -> None:
@@ -245,6 +353,8 @@ class LRMM:
     async def stop(self) -> None:
         self.running = False
         self._last_move = None
+        if self.history is not None:
+            self.history.clear()
 
     def observe(self, *, icon_name: str = "left_ptr") -> CursorSnapshot:
         self._require_active()
@@ -260,11 +370,60 @@ class LRMM:
         area = next((item for item in self.lm.areas if item.rect.contains(x, y)), None)
         if area is None:
             raise CursorOutsideAssignedAreaError("cursor is outside all LM-assigned work areas")
-        return CursorSnapshot(
+        snapshot = CursorSnapshot(
             workspace_id=self.lm.config.workspace_id, area_id=area.area_id,
             x=x, y=y, observed_at=_utc(self._clock(), "cursor clock"),
             icon_name=icon_name,
         )
+        if self.history is not None:
+            self.history.append(snapshot)
+        return snapshot
+
+    def map_to_frame(
+        self, frame: WorkspaceFrame, snapshot: CursorSnapshot | None = None
+    ) -> CursorFramePosition:
+        """Map an explicit cursor sample to the pixel and normalized frame plane."""
+        self._require_active()
+        if not self.config.enabled:
+            raise CursorPermissionError("cursor observation is disabled in configuration")
+        if not isinstance(frame, WorkspaceFrame):
+            raise TypeError("frame must be a WorkspaceFrame")
+        if frame.workspace_id != self.lm.config.workspace_id:
+            raise CursorPermissionError("frame belongs to another LM workspace")
+        area = self.lm.config.area(frame.area_id)
+        sample = snapshot if snapshot is not None else self.observe()
+        if not isinstance(sample, CursorSnapshot):
+            raise TypeError("snapshot must be a CursorSnapshot")
+        if sample.workspace_id != frame.workspace_id or sample.area_id != frame.area_id:
+            raise CursorPermissionError("cursor sample and frame must belong to the same assigned area")
+        if not area.rect.contains(sample.x, sample.y):
+            raise CursorOutsideAssignedAreaError("cursor sample is outside its assigned area")
+        normalized_x = (sample.x - area.rect.x) / area.rect.width
+        normalized_y = (sample.y - area.rect.y) / area.rect.height
+        pixel_x = min(frame.width - 1, max(0, round(normalized_x * (frame.width - 1))))
+        pixel_y = min(frame.height - 1, max(0, round(normalized_y * (frame.height - 1))))
+        return CursorFramePosition(
+            frame_id=frame.frame_id,
+            workspace_id=frame.workspace_id,
+            area_id=frame.area_id,
+            x_px=pixel_x,
+            y_px=pixel_y,
+            normalized_x=normalized_x,
+            normalized_y=normalized_y,
+            frame_time_delta_ms=(
+                sample.observed_at - frame.captured_at
+            ).total_seconds() * 1000.0,
+        )
+
+    def motion_summary(self) -> CursorMotionSummary:
+        self._require_active()
+        if self.history is None:
+            raise CursorPermissionError("cursor history is disabled in configuration")
+        return self.history.summarize()
+
+    def clear_history(self) -> None:
+        if self.history is not None:
+            self.history.clear()
 
     def annotate_frame(self, frame: WorkspaceFrame, *, icon_name: str = "left_ptr") -> WorkspaceFrame:
         """Overlay the Bibata pointer in a frame only when it is inside that frame's area.
@@ -286,6 +445,14 @@ class LRMM:
             return frame
         if pointer.area_id != frame.area_id:
             return frame
+        # Preserve configured privacy masks: never place a pointer overlay over
+        # pixels that LM deliberately obscured.
+        if any(
+            mask.x <= (pointer.x - area.rect.x) / area.rect.width < mask.x + mask.width
+            and mask.y <= (pointer.y - area.rect.y) / area.rect.height < mask.y + mask.height
+            for mask in area.privacy_masks
+        ):
+            return frame
         try:
             from PIL import Image
         except ImportError as exc:
@@ -297,10 +464,9 @@ class LRMM:
             # Keep the pointer overlay legible and bounded in the output frame.
             if max(cursor.size) > 64:
                 cursor.thumbnail((64, 64), Image.Resampling.LANCZOS)
-            scale_x = frame.width / area.rect.width
-            scale_y = frame.height / area.rect.height
-            px = round((pointer.x - area.rect.x) * scale_x)
-            py = round((pointer.y - area.rect.y) * scale_y)
+            mapped = self.map_to_frame(frame, pointer)
+            px = min(frame.width - 1, mapped.x_px)
+            py = min(frame.height - 1, mapped.y_px)
             base.alpha_composite(cursor, (px, py))
             output = BytesIO()
             base.convert("RGB").save(
@@ -318,6 +484,8 @@ class LRMM:
                 mime_type="image/jpeg",
                 width=frame.width,
                 height=frame.height,
+                capture_duration_ms=frame.capture_duration_ms,
+                privacy_masks_applied=frame.privacy_masks_applied,
             )
         except CursorThemeError:
             raise

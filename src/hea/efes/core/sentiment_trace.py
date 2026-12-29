@@ -2,18 +2,56 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from enum import Enum
+from datetime import datetime, timedelta, timezone
 import math
 from typing import Any
 
 from .sentiment import (
-    DispositionUpdate, SentimentDirection, SentimentEvidence, SentimentStance,
+    DispositionUpdate, SentimentDirection, SentimentEvidence, SentimentEvaluationPolicy, SentimentStance,
 )
 from .contracts import EvidenceStatus
 
 
 class SentimentTraceError(ValueError):
     """Invalid or incomplete input for a sentiment evaluation trace."""
+
+
+class SentimentExclusionReason(str, Enum):
+    OUTSIDE_EVIDENCE_WINDOW = "outside_evidence_window"
+    STATUS_NOT_ALLOWED = "status_not_allowed"
+
+
+@dataclass(frozen=True, slots=True)
+class SentimentEvidenceExclusion:
+    """Metadata-only record of why one candidate did not contribute."""
+
+    evidence_id: str
+    reason: SentimentExclusionReason
+    observed_at: datetime
+    status: EvidenceStatus
+    additional_reasons: tuple[SentimentExclusionReason, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.evidence_id, str) or not self.evidence_id:
+            raise SentimentTraceError("excluded evidence_id must be non-empty")
+        if not isinstance(self.reason, SentimentExclusionReason):
+            raise SentimentTraceError("exclusion reason is invalid")
+        if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise SentimentTraceError("excluded observed_at must be timezone-aware")
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(timezone.utc))
+        if not isinstance(self.status, EvidenceStatus):
+            raise SentimentTraceError("excluded status must be EvidenceStatus")
+        additional = tuple(self.additional_reasons)
+        if any(not isinstance(item, SentimentExclusionReason) for item in additional):
+            raise SentimentTraceError("additional exclusion reasons are invalid")
+        if self.reason in additional or len(additional) != len(set(additional)):
+            raise SentimentTraceError("exclusion reasons must be unique")
+        object.__setattr__(self, "additional_reasons", additional)
+
+    @property
+    def reason_codes(self) -> tuple[SentimentExclusionReason, ...]:
+        return (self.reason, *self.additional_reasons)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +100,7 @@ class SentimentEvaluationTrace:
     normalized_balance: float | None
     stance: SentimentStance
     evidence_status: EvidenceStatus
+    exclusions: tuple[SentimentEvidenceExclusion, ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("disposition_id", "target_ref", "policy_id", "policy_version"):
@@ -82,8 +121,14 @@ class SentimentEvaluationTrace:
             raise SentimentTraceError("excluded evidence IDs must be non-empty strings")
         if len(excluded) != len(set(excluded)) or set(ids) & set(excluded):
             raise SentimentTraceError("included and excluded evidence IDs must be unique and disjoint")
+        exclusions = tuple(self.exclusions)
+        if any(not isinstance(item, SentimentEvidenceExclusion) for item in exclusions):
+            raise SentimentTraceError("exclusions must contain SentimentEvidenceExclusion objects")
+        if exclusions and {item.evidence_id for item in exclusions} != set(excluded):
+            raise SentimentTraceError("exclusion reason records must match excluded_evidence_ids")
         object.__setattr__(self, "contributions", contributions)
         object.__setattr__(self, "excluded_evidence_ids", excluded)
+        object.__setattr__(self, "exclusions", exclusions)
         positive = sum(
             item.strength for item in contributions
             if item.direction is SentimentDirection.SUPPORTS
@@ -135,11 +180,14 @@ class SentimentEvaluationTrace:
         cls,
         update: DispositionUpdate,
         evidence: tuple[SentimentEvidence, ...] | list[SentimentEvidence],
+        policy: SentimentEvaluationPolicy,
         *,
         evaluated_at: datetime,
     ) -> "SentimentEvaluationTrace":
         if not isinstance(update, DispositionUpdate):
             raise TypeError("update must be a DispositionUpdate")
+        if not isinstance(policy, SentimentEvaluationPolicy):
+            raise TypeError("policy must be a SentimentEvaluationPolicy")
         if not isinstance(evidence, (tuple, list)) or any(
             not isinstance(item, SentimentEvidence) for item in evidence
         ):
@@ -151,6 +199,10 @@ class SentimentEvaluationTrace:
             if item.target_ref != update.disposition.target_ref:
                 raise SentimentTraceError("trace evidence target does not match the disposition")
             by_id[item.evidence_id] = item
+        timestamp = evaluated_at
+        if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise SentimentTraceError("evaluated_at must be timezone-aware")
+        timestamp = timestamp.astimezone(timezone.utc)
         selected = tuple(update.evidence_ids)
         missing = set(selected) - set(by_id)
         if missing:
@@ -167,6 +219,28 @@ class SentimentEvaluationTrace:
             )
             for item_id in selected
         )
+        selected_set = set(selected)
+        window_start = timestamp - timedelta(seconds=policy.evidence_window_seconds)
+        exclusions = []
+        for item_id, item in sorted(by_id.items()):
+            if item_id in selected_set:
+                continue
+            reasons = []
+            if item.observed_at < window_start:
+                reasons.append(SentimentExclusionReason.OUTSIDE_EVIDENCE_WINDOW)
+            if item.status not in policy.allowed_statuses:
+                reasons.append(SentimentExclusionReason.STATUS_NOT_ALLOWED)
+            if not reasons:
+                raise SentimentTraceError(
+                    "unselected evidence has no matching policy exclusion reason"
+                )
+            exclusions.append(SentimentEvidenceExclusion(
+                evidence_id=item.evidence_id,
+                reason=reasons[0],
+                observed_at=item.observed_at,
+                status=item.status,
+                additional_reasons=tuple(reasons[1:]),
+            ))
         positive = sum(
             item.strength for item in contributions
             if item.direction is SentimentDirection.SUPPORTS
@@ -181,14 +255,15 @@ class SentimentEvaluationTrace:
             target_ref=update.disposition.target_ref,
             policy_id=update.disposition.policy_id,
             policy_version=update.disposition.policy_version,
-            evaluated_at=evaluated_at,
+            evaluated_at=timestamp,
             contributions=contributions,
-            excluded_evidence_ids=tuple(sorted(set(by_id) - set(selected))),
+            excluded_evidence_ids=tuple(item.evidence_id for item in exclusions),
             positive_strength=positive,
             negative_strength=negative,
             normalized_balance=(positive - negative) / total if total > 0 else None,
             stance=update.disposition.stance,
             evidence_status=update.disposition.evidence_status,
+            exclusions=tuple(exclusions),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -211,6 +286,16 @@ class SentimentEvaluationTrace:
                 for item in self.contributions
             ],
             "excluded_evidence_ids": list(self.excluded_evidence_ids),
+            "exclusions": [
+                {
+                    "evidence_id": item.evidence_id,
+                    "reason": item.reason.value,
+                    "reasons": [reason.value for reason in item.reason_codes],
+                    "observed_at": item.observed_at.isoformat(),
+                    "status": item.status.value,
+                }
+                for item in self.exclusions
+            ],
             "positive_strength": self.positive_strength,
             "negative_strength": self.negative_strength,
             "normalized_balance": self.normalized_balance,

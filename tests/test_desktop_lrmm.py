@@ -78,6 +78,53 @@ class LRMMTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.area_id, "main")
         self.assertEqual(result.workspace_id, "test-workspace")
 
+    async def test_cursor_maps_to_normalized_frame_coordinates(self):
+        module = await self.make_lrmm(CursorConfig(enabled=True))
+        from hea.desktop.lm import WorkspaceFrame
+        frame = WorkspaceFrame(
+            frame_id="frame:mapping",
+            workspace_id="test-workspace",
+            area_id="main",
+            captured_at=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            image_bytes=b"not-decoded-by-mapper",
+            mime_type="image/jpeg",
+            width=200,
+            height=50,
+        )
+        sample = module.observe()
+        mapped = module.map_to_frame(frame, sample)
+        self.assertEqual((mapped.x_px, mapped.y_px), (20, 5))
+        self.assertAlmostEqual(mapped.normalized_x, 0.1)
+        self.assertAlmostEqual(mapped.normalized_y, 0.1)
+        self.assertEqual(mapped.frame_id, frame.frame_id)
+        self.assertAlmostEqual(mapped.frame_time_delta_ms, 0.0)
+
+    async def test_cursor_history_is_opt_in_and_bounded(self):
+        module = await self.make_lrmm(CursorConfig(enabled=True, history_capacity=2))
+        from datetime import timedelta
+        current = [datetime(2026, 12, 28, tzinfo=timezone.utc)]
+        module._clock = lambda: current[0]
+        module.observe()
+        self.backend.x, self.backend.y = 20, 10
+        current[0] += timedelta(seconds=1)
+        module.observe()
+        self.backend.x, self.backend.y = 20, 20
+        current[0] += timedelta(seconds=1)
+        module.observe()
+        self.assertEqual(len(module.history.samples), 2)
+        summary = module.motion_summary()
+        self.assertEqual(summary.sample_count, 2)
+        self.assertAlmostEqual(summary.path_length_pixels, 10.0)
+        self.assertAlmostEqual(summary.elapsed_seconds, 1.0)
+        self.assertAlmostEqual(summary.average_speed_pixels_per_second, 10.0)
+        module.clear_history()
+        self.assertEqual(module.motion_summary().sample_count, 0)
+
+    async def test_cursor_history_disabled_by_default(self):
+        module = await self.make_lrmm(CursorConfig(enabled=True))
+        with self.assertRaises(CursorPermissionError):
+            module.motion_summary()
+
     async def test_movement_is_disabled_by_default(self):
         module = await self.make_lrmm(CursorConfig(enabled=True))
         with self.assertRaises(CursorPermissionError):
@@ -116,11 +163,46 @@ class LRMMTests(unittest.IsolatedAsyncioTestCase):
             mime_type="image/jpeg",
             width=100,
             height=100,
+            capture_duration_ms=12.5,
+            privacy_masks_applied=("mask:one",),
         )
         annotated = module.annotate_frame(frame, icon_name="left_ptr")
         self.assertNotEqual(annotated.frame_id, frame.frame_id)
         self.assertNotEqual(annotated.image_bytes, frame.image_bytes)
         self.assertEqual((annotated.width, annotated.height), (100, 100))
+        self.assertEqual(annotated.capture_duration_ms, 12.5)
+        self.assertEqual(annotated.privacy_masks_applied, ("mask:one",))
+
+    async def test_cursor_overlay_respects_lm_privacy_masks(self):
+        from hea.desktop.lm import WorkspacePrivacyMask
+        area = WorkspaceArea(
+            "main",
+            WorkspaceRect(0, 0, 100, 100),
+            privacy_masks=(WorkspacePrivacyMask("mask:private", 0.2, 0.2, 0.6, 0.6),),
+        )
+        lm = LorkspaceModule(
+            WorkspaceConfig("test-workspace", (area,), enabled=False),
+            FakeCaptureBackend(),
+        )
+        await lm.start(FakeContext())
+        backend = FakeCursorBackend(50, 50)
+        module = LRMM(lm, backend, CursorConfig(enabled=True), theme=self.theme)
+        await module.start(FakeContext())
+        from PIL import Image
+        output = BytesIO()
+        Image.new("RGB", (100, 100), (240, 240, 240)).save(output, format="JPEG")
+        frame = WorkspaceFrame(
+            frame_id="frame:masked",
+            workspace_id="test-workspace",
+            area_id="main",
+            captured_at=datetime(2026, 12, 28, tzinfo=timezone.utc),
+            image_bytes=output.getvalue(),
+            mime_type="image/jpeg",
+            width=100,
+            height=100,
+            privacy_masks_applied=("mask:private",),
+        )
+        self.assertIs(module.annotate_frame(frame), frame)
 
     async def test_annotate_frame_does_not_expose_cursor_outside_assigned_areas(self):
         from PIL import Image

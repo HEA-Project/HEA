@@ -1,7 +1,7 @@
 # Lorkspace Module (LM)
 
 **Module ID:** `desktop.lm`
-**Version:** 1.0.0
+**Version:** 1.1.0
 **Status:** implemented as an explicit, caller-driven desktop observation module.
 
 ## Purpose
@@ -103,3 +103,42 @@ PYTHONPATH=src python -m unittest tests.test_desktop_lm -v
 ```
 
 Tests use synthetic images and fake backends. They do not capture the actual desktop.
+
+## I11 — Privacy masks and frame integrity metadata (HEA 1.30.0)
+
+WorkspacePrivacyMask defines one opaque rectangular region in normalized
+coordinates relative to its WorkspaceArea:
+
+    from hea.desktop import WorkspacePrivacyMask, WorkspaceArea, WorkspaceRect
+
+    area = WorkspaceArea(
+        "main-work-area",
+        WorkspaceRect(0, 0, 1920, 1080),
+        privacy_masks=(
+            WorkspacePrivacyMask(
+                mask_id="mask:account-panel",
+                x=0.72, y=0.02, width=0.26, height=0.24,
+            ),
+        ),
+    )
+
+The x, y, width and height values are fractions in the range [0, 1];
+the rectangle must remain entirely inside the area. Each area accepts at most
+16 unique masks. Masks use a solid RGB fill (dark opaque fill by default) and
+are applied after resize but before JPEG encoding. This order ensures that
+the returned bytes, not just an overlay preview, contain the redaction.
+
+WorkspaceFrame.metadata() now includes:
+- content_sha256: SHA-256 of the normalized JPEG bytes;
+- capture_duration_ms: measured monotonic elapsed time for the capture and
+  normalization path;
+- privacy_masks_applied: identifiers of masks applied to this frame.
+
+The digest verifies byte identity; it does not prove the screenshot's source,
+authenticity, or correctness. The duration is operational telemetry, not a
+performance guarantee. The frame still carries image bytes only in memory.
+
+Masks are an explicit configuration aid, not automatic sensitive-data
+detection. They do not identify personal information on their own, and a
+misconfigured mask can leave content visible. Define conservative areas,
+inspect results, and do not treat the digest as a substitute for review.

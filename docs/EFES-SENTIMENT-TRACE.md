@@ -27,7 +27,8 @@ The trace also contains excluded evidence IDs, positive and negative strength to
 - `evaluate_with_trace()` calls the same proposal engine and wraps its result.
 - The trace is diagnostic; it is not a second decision engine and cannot override the disposition.
 - The normalized balance is a descriptive sum over included evidence, not a probability or human feeling intensity.
-- Excluded IDs are not assigned a reason code in this release; the caller can inspect policy and timestamps without exposing raw content.
+- outside_evidence_window and status_not_allowed explain the policy filters. Both are retained when an item fails both checks.
+- Future-dated evidence, duplicate IDs, cross-target evidence and over-capacity batches remain input errors, not silently excluded evidence.
 - The trace is not persisted automatically.
 
 ## Example
@@ -49,3 +50,16 @@ print(diagnostic.to_dict())
 ## Tests
 
 `tests/test_efes_sentiment_trace.py` verifies contribution totals, contradiction preservation, exclusion of stale evidence, parity with the original proposal API, and the absence of raw text fields. This is software explainability, not empirical sentiment validation.
+
+## I11 — Evidence exclusion diagnostics (HEA 1.30.0)
+
+SentimentEvaluationTrace.exclusions contains SentimentEvidenceExclusion
+records with evidence ID, observed timestamp, declared epistemic status and
+reason codes. The supported reasons mirror the proposal engine's actual
+filters: outside_evidence_window and status_not_allowed. If both apply,
+both reason codes are included. The existing excluded_evidence_ids field is
+retained for simple consumers.
+
+Trace creation still wraps the ordinary propose_update() result; it does not
+recalculate or override stance, alter policy, or persist the trace. The
+additional fields are diagnostic metadata and contain no raw text.

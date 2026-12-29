@@ -6,6 +6,7 @@ import unittest
 from hea.efes import (
     ContradictionMode, EvidenceStatus, NonPersonalTargetRegistry,
     SentimentDirection, SentimentEngine, SentimentEvaluationPolicy,
+    SentimentExclusionReason,
     SentimentEvidence, SentimentStance, SentimentTargetKind,
 )
 
@@ -57,6 +58,64 @@ class SentimentTraceTests(unittest.TestCase):
         self.assertAlmostEqual(result.trace.negative_strength, 0.2)
         self.assertAlmostEqual(result.trace.normalized_balance, 0.5 / 0.9)
         self.assertEqual(result.trace.disposition_id, result.update.disposition.disposition_id)
+
+    def test_trace_reports_specific_policy_exclusion_reasons(self):
+        registry, target, policy = fixture()
+        batch = (
+            evidence("evidence:stale", SentimentDirection.SUPPORTS, 0.9, age=900),
+            evidence("evidence:inferred", SentimentDirection.OPPOSES, 0.4, status=EvidenceStatus.INFERRED),
+            evidence("evidence:valid", SentimentDirection.SUPPORTS, 0.7),
+        )
+        result = SentimentEngine(registry).evaluate_with_trace(
+            target, batch, policy, evaluated_at=NOW,
+        )
+        reasons = {item.evidence_id: item.reason for item in result.trace.exclusions}
+        self.assertEqual(reasons["evidence:stale"], SentimentExclusionReason.OUTSIDE_EVIDENCE_WINDOW)
+        self.assertEqual(reasons["evidence:inferred"], SentimentExclusionReason.STATUS_NOT_ALLOWED)
+        self.assertEqual(result.trace.excluded_evidence_ids, ("evidence:inferred", "evidence:stale"))
+        exported = result.trace.to_dict()["exclusions"]
+        self.assertEqual(
+            {item["reason"] for item in exported},
+            {"outside_evidence_window", "status_not_allowed"},
+        )
+
+    def test_exclusion_trace_order_is_independent_of_input_batch_order(self):
+        registry, target, policy = fixture()
+        stale = evidence("evidence:stale", SentimentDirection.SUPPORTS, 0.9, age=900)
+        inferred = evidence("evidence:inferred", SentimentDirection.OPPOSES, 0.4, status=EvidenceStatus.INFERRED)
+        valid = evidence("evidence:valid", SentimentDirection.SUPPORTS, 0.7)
+        engine = SentimentEngine(registry)
+        forward = engine.evaluate_with_trace(target, (stale, inferred, valid), policy, evaluated_at=NOW)
+        reverse = engine.evaluate_with_trace(target, (valid, inferred, stale), policy, evaluated_at=NOW)
+        self.assertEqual(
+            forward.trace.excluded_evidence_ids,
+            reverse.trace.excluded_evidence_ids,
+        )
+        self.assertEqual(
+            [item.reason_codes for item in forward.trace.exclusions],
+            [item.reason_codes for item in reverse.trace.exclusions],
+        )
+
+    def test_trace_preserves_multiple_exclusion_reasons(self):
+        registry, target, policy = fixture()
+        batch = (
+            evidence(
+                "evidence:stale-inferred",
+                SentimentDirection.SUPPORTS,
+                0.8,
+                age=900,
+                status=EvidenceStatus.INFERRED,
+            ),
+            evidence("evidence:valid", SentimentDirection.OPPOSES, 0.3),
+        )
+        result = SentimentEngine(registry).evaluate_with_trace(
+            target, batch, policy, evaluated_at=NOW,
+        )
+        excluded = result.trace.exclusions[0]
+        self.assertEqual(
+            set(item.value for item in excluded.reason_codes),
+            {"outside_evidence_window", "status_not_allowed"},
+        )
 
     def test_trace_does_not_change_normal_proposal(self):
         registry, target, policy = fixture()

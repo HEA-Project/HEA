@@ -81,3 +81,30 @@ The gain above is illustrative only. Production coefficients require a documente
 ## Tests
 
 `tests/test_efes_modulators.py` covers scale normalization, UNKNOWN abstention, INFERRED propagation, provenance, range rejection, exact input declarations, deterministic stage order and pipeline bounds. Tests use synthetic signals; they do not validate psychological accuracy.
+
+## I11 — Stage outcomes and configuration fingerprint (HEA 1.30.0)
+
+Each ModulatorTrace now records a one-based stage_index, the dimensions
+changed, the dimensions skipped, and a reason for each abstention:
+
+- target_unknown: the source appraisal dimension was UNKNOWN;
+- context_unknown: its structured context signal was UNKNOWN;
+- target_and_context_unknown: both were UNKNOWN.
+
+The derived outcome is applied, abstained or no_change. It describes
+execution mechanics only; it is not an emotional state label.
+
+ModulatorPipeline.fingerprint and the corresponding
+ModulationPipelineResult.pipeline_fingerprint are SHA-256 digests of the
+ordered, declared pipeline manifest (module identity/version, algorithm
+version, input/target declarations, implementation type and, for
+NumericContextModulator, the declared adjustment coefficients). Reordering
+or changing a declared gain changes the fingerprint. The fingerprint does not
+include runtime context values or appraisal data. Custom modulators should
+encode every behaviorally relevant configuration value in their declared
+version/spec so the manifest remains meaningful.
+
+ModulationPipelineResult validates that stage indexes are contiguous, each
+stage consumes the preceding stage's output profile, and the final stage
+produces the returned profile. This makes the trace chain internally
+consistent without changing the appraisal calculations.

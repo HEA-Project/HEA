@@ -1,7 +1,7 @@
 # Lursor MiniModule (LRMM)
 
 **Module ID:** `desktop.lrmm`
-**Version:** 1.0.0
+**Version:** 1.1.0
 **Status:** implemented as an assigned-area cursor observation module with optional bounded movement.
 
 ## Purpose
@@ -110,3 +110,42 @@ PYTHONPATH=src python -m unittest tests.test_desktop_lrmm tests.test_desktop_int
 ```
 
 All current tests use a fake cursor backend; they do not move the actual system pointer.
+
+## I12 — Frame-plane mapping and bounded cursor history (HEA 1.30.0)
+
+LRMM.map_to_frame(frame, snapshot=None) converts a desktop CursorSnapshot
+to a CursorFramePosition associated with that exact frame and area. The
+result contains integer pixel coordinates plus normalized x and y
+fractions in [0, 1), along with a signed frame_time_delta_ms measuring the
+cursor sample time relative to the frame timestamp. Positive values indicate
+that the cursor sample is newer than the image. This avoids callers independently reimplementing
+multi-monitor offsets or screenshot scaling. A supplied snapshot must belong
+to the same workspace and area as the frame.
+
+Example:
+
+    sample = lrmm.observe()
+    mapped = lrmm.map_to_frame(frame, sample)
+    print(mapped.x_px, mapped.y_px)
+    print(mapped.normalized_x, mapped.normalized_y)
+
+Optional cursor history is explicitly bounded and disabled by default:
+
+    lrmm = LRMM(
+        lm,
+        cursor_backend,
+        CursorConfig(enabled=True, history_capacity=64),
+    )
+
+When history_capacity is non-zero (maximum 512), only explicit calls to
+observe() append samples. There is no timer, polling task or background
+collector. motion_summary() reports sample count, elapsed time, path length,
+net displacement, average path speed and maximum segment speed. These are
+geometric measurements in desktop pixels, not intent or behavior labels.
+clear_history() deletes the in-memory sample window; stop() clears it as well.
+The default capacity of zero keeps no sample history.
+
+LRMM will not draw a cursor overlay within a configured LM privacy mask, and
+annotated frames preserve the source frame's capture duration and applied-mask
+metadata. Mapping and history do not enable pointer movement; movement remains
+a separate opt-in capability.

@@ -1,3 +1,22 @@
+# HEA change log
+
+## 1.30.0 — LM/LRMM instrumentation and EFES trace expansion
+- Added per-area normalized privacy masks applied before LM frame encoding, plus frame content SHA-256, capture duration and applied-mask metadata.
+- Added LRMM cursor-to-frame coordinate mapping, normalized coordinates, frame/sample time delta and explicitly enabled bounded history summaries.
+- Preserved privacy metadata when annotating frames and suppresses cursor overlays inside LM-masked regions; LRMM history is cleared on module shutdown.
+- Added deterministic modulator-pipeline fingerprints, one-based stage indices, outcome classification, reason-coded abstentions and profile-chain validation.
+- Added reason-coded sentiment evidence exclusions for evidence-window and allowed-status filtering, preserving concurrent exclusion causes.
+- Added synthetic tests for privacy masking, cursor mapping/history, pipeline fingerprints and sentiment exclusion explanations.
+- No real desktop screenshot, autonomous cursor polling, click/keyboard injection, persistence, or psychological-validity claim was added.
+
+
+## 1.29.0 — EFES Context Modulators, Sentiment Trace, LM and LRMM
+- Added explicit structured numeric appraisal context modulation and a bounded ordered modulator pipeline.
+- Added metadata-only sentiment evaluation traces.
+- Added caller-driven LM screenshot capture, assigned-area LRMM cursor observation and optional bounded cursor movement.
+- Added in-memory VisionService image-byte analysis and dependency-ordered desktop module registration.
+
+
 ## [1.28.0] — 2026-12-28
 
 ### Added
@@ -11,8 +30,6 @@
 - Fine-C4 provider selection, actual teacher-generated dataset, Colab training, GGUF export and real-model evaluation remain pending external eligibility review and execution.
 - GitHub Models is retired; no API account or provider key is configured.
 - No complete autonomous scheduler loop or free-will claim is introduced by this release.
-
-# HEA change log
 
 ## 1.27.0 — HEA I8 Host Integration
 - Added the lifecycle-managed `efes.integration` Host adapter and opt-in HEARuntime facade for I5 AffectiveRepresentation, I6 RegulationRunResult and I7 OperationalNeedRunResult.

@@ -133,6 +133,8 @@ from .core.modulators import (
 
 from .core.sentiment_trace import (
     SentimentTraceError,
+    SentimentExclusionReason,
+    SentimentEvidenceExclusion,
     SentimentEvidenceContribution,
     SentimentEvaluationTrace,
     SentimentEvaluationResult,
@@ -325,6 +327,8 @@ __all__ = [
     "SentimentEvaluationResult",
     "SentimentEvaluationTrace",
     "SentimentEvidenceContribution",
+    "SentimentEvidenceExclusion",
+    "SentimentExclusionReason",
     "SentimentTraceError",
     "MAX_ACCEPTED_POLICIES",
     "MAX_INBOX_PENDING",
