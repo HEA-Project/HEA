@@ -320,7 +320,7 @@ def stage_generate(args: argparse.Namespace, token: str | None, gpu: dict[str, A
                 "evaluation": parsed["evaluation"],
                 "provenance": {
                     "scenario_revision": f"{scenario_input['scenario_id']}@1",
-                    "teacher_runs": [build_provenance(teacher, model_info, _raw)],
+                    "teacher_runs": [build_provenance(teacher, model_info, parsed)],
                     "schema_hash": sha256_file(EPISODE_SCHEMA_PATH),
                 },
                 "rights": {
