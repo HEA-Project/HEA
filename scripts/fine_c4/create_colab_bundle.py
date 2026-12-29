@@ -15,7 +15,7 @@ SKIP_DIRS = {
 SKIP_FILE_PATTERNS = (
     ".env", ".env.*", "*.gguf", "*.safetensors", "*.ckpt", "*.pt", "*.pth",
     "*.key", "*.pem", "*.p12", "*.pfx", "credentials.json", "token.json",
-    ".DS_Store",
+    ".DS_Store", "FC4-03-Teachers-T4.ipynb",
 )
 
 
@@ -61,7 +61,7 @@ def main() -> int:
     print(f"Files: {included}")
     print(f"Bytes: {output.stat().st_size}")
     print(f"SHA-256: {digest}")
-    print("Excluded: Git metadata, virtual environments, caches, model weights and common secrets.")
+    print("Excluded: Git metadata, virtual environments, caches, the separately uploaded FC4-03 notebook, model weights and common secrets.")
     return 0
 
 
