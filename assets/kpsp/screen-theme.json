@@ -1,0 +1,58 @@
+{
+  "schema_version": "hea.kpsp.screen-theme.v1",
+  "theme_id": "hea-kpsp-blue",
+  "description": "Static, high-contrast blue emergency screen for a stopped HEA worker.",
+  "palette": {
+    "background": "#0078D7",
+    "foreground": "#FFFFFF",
+    "secondary_foreground": "#E8F3FF",
+    "divider": "#B9DCFF",
+    "focus": "#FFFFFF"
+  },
+  "typography": {
+    "font_family": "system-ui",
+    "title_weight": 600,
+    "body_weight": 400,
+    "minimum_body_size_px": 16,
+    "monospace_for_incident_code": true
+  },
+  "layout": {
+    "minimum_width_px": 640,
+    "maximum_content_width_px": 960,
+    "outer_padding_px": 32,
+    "show_mascot_art": true,
+    "show_qr_code": true,
+    "qr_caption_key": "help_documentation",
+    "sections": [
+      "title",
+      "summary",
+      "incident_code",
+      "incident_id",
+      "occurred_at",
+      "cleanup_status",
+      "next_step",
+      "documentation_qr"
+    ]
+  },
+  "behavior": {
+    "modal": true,
+    "always_on_top": false,
+    "auto_restart": false,
+    "auto_close": false,
+    "show_traceback": false,
+    "show_user_content": false,
+    "show_credentials": false,
+    "remote_telemetry": false
+  },
+  "fallback": {
+    "message_file": "screen-message.en.txt",
+    "localized_message_files": {
+      "en": "screen-message.en.txt",
+      "es": "screen-message.es.txt"
+    },
+    "art_file": "ascii_art.txt",
+    "qr_file": "qr_code.txt",
+    "legacy_message_file": "message.txt",
+    "stderr_enabled": true
+  }
+}

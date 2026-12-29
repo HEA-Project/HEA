@@ -1,0 +1,17 @@
+{
+  "schema_version": "hea.kpsp.asset-manifest.v1",
+  "files": {
+    "README.md": "59fe5d6260ff732afa89f4fc358dd36df1ae398cbf0dc6fe48c6715be7269e32",
+    "ascii_art.txt": "528dbd987064bc0ee5534315f6f76594899914a565c0eb0035416e30dc14dba4",
+    "incident-catalog.json": "07886aea7e8377e922fe3994ff466dc554aa97684afba5282643b1506a4e07e1",
+    "incident.schema.json": "7dc99b85fcc8d4019f6ca5e913bb13277e69711843362b45850bc02f96763b29",
+    "message.txt": "9024f47fd2b72480eca52784db21ab80b2abe96cb632f28edb771d44176d1bcb",
+    "qr_code.txt": "70db47f02af7a8a55a8f67fba07bf19cc7874a2b1fb24332c77884ca14427b40",
+    "qr_payload.txt": "374ee9251e195ccffe735c84d5431717ec18a3d66f8748df5bedee8dbb8dd293",
+    "recovery-checklist.md": "f3ec580eb9a6600a82f6e2f9f77f410fbf30309c023039fe5fbb4563f4c1f9bd",
+    "screen-layout.md": "dbfc44132888048e3f5c192de285e988bef13d5729e9b1a182345c149f32eca8",
+    "screen-message.en.txt": "3a33e48c32d342d54b62fff50f83a83fa6993e3d64b7e867a3cc5c9684d1894d",
+    "screen-message.es.txt": "04dfa369da15439dd6d90162c80c935a86cfce3c1e3bdc2ae0b716ace2686b6e",
+    "screen-theme.json": "54ecf4cfdceafdd2e01dd3cd41eab4c207ccc37bfc69f624c05af284637cfd14"
+  }
+}

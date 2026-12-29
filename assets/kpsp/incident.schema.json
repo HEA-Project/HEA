@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hea.local/schemas/kpsp-incident.v1.json",
+  "title": "HEA KPSP Incident Record",
+  "description": "Bounded, redacted metadata exchanged from the HEA worker to its KPSP supervisor.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "code",
+    "severity",
+    "occurred_at",
+    "component",
+    "host_state",
+    "summary",
+    "actions_blocked",
+    "cleanup"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "hea.kpsp.incident.v1"
+    },
+    "incident_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^KPSP-[A-Z]+-[0-9]{3}$",
+      "maxLength": 32
+    },
+    "severity": {
+      "enum": ["CRITICAL", "FATAL"]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "component": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9_.:-]+$"
+    },
+    "host_state": {
+      "enum": ["STOPPED", "STARTING", "RUNNING", "STOPPING", "FAILED", "UNKNOWN"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "actions_blocked": {
+      "type": "boolean"
+    },
+    "worker_exit_code": {
+      "type": ["integer", "null"],
+      "minimum": -255,
+      "maximum": 255
+    },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "timed_out_modules", "failed_modules"],
+      "properties": {
+        "status": {
+          "enum": ["complete", "partial", "failed", "not_attempted", "unknown"]
+        },
+        "timed_out_modules": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_.:-]+$"
+          }
+        },
+        "failed_modules": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_.:-]+$"
+          }
+        }
+      }
+    },
+    "diagnostic_ref": {
+      "type": ["string", "null"],
+      "maxLength": 180,
+      "pattern": "^[a-zA-Z0-9_./:-]*$"
+    }
+  }
+}

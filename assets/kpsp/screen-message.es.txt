@@ -1,0 +1,13 @@
+HEA SE HA DETENIDO DE FORMA SEGURA
+
+HEA detectó un fallo interno crítico y detuvo sus servicios para proteger el estado actual del proceso.
+
+Código del incidente: {incident_code}
+ID del incidente: {incident_id}
+Hora (UTC): {occurred_at}
+Estado de limpieza: {cleanup_status}
+
+El proceso de HEA no se reiniciará automáticamente. No se ha solicitado al sistema operativo reiniciarse, apagarse ni cambiar de estado.
+
+Sigue la lista de recuperación antes de iniciar HEA de nuevo.
+Escanea el código QR para consultar la documentación del proyecto.

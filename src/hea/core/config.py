@@ -1,5 +1,4 @@
 """Validated, dependency-free configuration loading for HEA."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -45,12 +44,24 @@ class LLMConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class KPSPConfig:
+    enabled: bool = True
+    heartbeat_interval_seconds: float = 2.0
+    heartbeat_timeout_seconds: float = 15.0
+    startup_timeout_seconds: float = 30.0
+    shutdown_timeout_seconds: float = 5.0
+    show_gui: bool = True
+    incident_dir: str = "logs/kpsp/incidents"
+
+
+@dataclass(frozen=True, slots=True)
 class HEAConfig:
     host: HostConfig = HostConfig()
     event_bus: EventBusConfig = EventBusConfig()
     logging: LoggingConfig = LoggingConfig()
     security: SecurityConfig = SecurityConfig()
     llm: LLMConfig = LLMConfig()
+    kpsp: KPSPConfig = KPSPConfig()
 
 
 def _section(data: dict, name: str) -> dict:
@@ -76,6 +87,7 @@ def load_config(path: str | Path) -> HEAConfig:
     log_raw = _section(raw, "logging")
     security_raw = _section(raw, "security")
     llm_raw = _section(raw, "llm")
+    kpsp_raw = _section(raw, "kpsp")
 
     name = host_raw.get("name", "HEA")
     shutdown_timeout = host_raw.get("shutdown_timeout_seconds", 5.0)
@@ -89,6 +101,14 @@ def load_config(path: str | Path) -> HEAConfig:
     model = llm_raw.get("model", "local-model")
     llm_timeout = llm_raw.get("timeout_seconds", 60.0)
     max_response_bytes = llm_raw.get("max_response_bytes", 1_048_576)
+
+    kpsp_enabled = kpsp_raw.get("enabled", True)
+    kpsp_heartbeat_interval = kpsp_raw.get("heartbeat_interval_seconds", 2.0)
+    kpsp_heartbeat_timeout = kpsp_raw.get("heartbeat_timeout_seconds", 15.0)
+    kpsp_startup_timeout = kpsp_raw.get("startup_timeout_seconds", 30.0)
+    kpsp_shutdown_timeout = kpsp_raw.get("shutdown_timeout_seconds", 5.0)
+    kpsp_show_gui = kpsp_raw.get("show_gui", True)
+    kpsp_incident_dir = kpsp_raw.get("incident_dir", "logs/kpsp/incidents")
 
     if not isinstance(name, str) or not name.strip():
         raise ConfigurationError("host.name must be a non-empty string")
@@ -122,10 +142,35 @@ def load_config(path: str | Path) -> HEAConfig:
     if isinstance(max_response_bytes, bool) or not isinstance(max_response_bytes, int) or not 1024 <= max_response_bytes <= 16_777_216:
         raise ConfigurationError("llm.max_response_bytes must be between 1024 and 16777216")
 
+    if not isinstance(kpsp_enabled, bool) or not isinstance(kpsp_show_gui, bool):
+        raise ConfigurationError("kpsp.enabled and kpsp.show_gui must be booleans")
+    kpsp_numbers = (
+        ("heartbeat_interval_seconds", kpsp_heartbeat_interval, 0.1, 30.0),
+        ("heartbeat_timeout_seconds", kpsp_heartbeat_timeout, 0.2, 300.0),
+        ("startup_timeout_seconds", kpsp_startup_timeout, 1.0, 300.0),
+        ("shutdown_timeout_seconds", kpsp_shutdown_timeout, 0.1, 60.0),
+    )
+    for key, value, low, high in kpsp_numbers:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise ConfigurationError(f"kpsp.{key} must be between {low} and {high}")
+    if kpsp_heartbeat_timeout < kpsp_heartbeat_interval * 2:
+        raise ConfigurationError("kpsp.heartbeat_timeout_seconds must be at least twice the heartbeat interval")
+    if not isinstance(kpsp_incident_dir, str) or not kpsp_incident_dir.strip() or len(kpsp_incident_dir) > 512:
+        raise ConfigurationError("kpsp.incident_dir must be a non-empty path of at most 512 characters")
+
     return HEAConfig(
         host=HostConfig(name=name.strip(), shutdown_timeout_seconds=float(shutdown_timeout)),
         event_bus=EventBusConfig(queue_capacity=queue_capacity, publish_timeout_seconds=float(publish_timeout)),
         logging=LoggingConfig(level=log_level.upper(), json=json_logs),
         security=SecurityConfig(audit_log_path=audit_log_path, audit_required=audit_required),
         llm=LLMConfig(base_url=base_url.rstrip("/"), model=model.strip(), timeout_seconds=float(llm_timeout), max_response_bytes=max_response_bytes),
+        kpsp=KPSPConfig(
+            enabled=kpsp_enabled,
+            heartbeat_interval_seconds=float(kpsp_heartbeat_interval),
+            heartbeat_timeout_seconds=float(kpsp_heartbeat_timeout),
+            startup_timeout_seconds=float(kpsp_startup_timeout),
+            shutdown_timeout_seconds=float(kpsp_shutdown_timeout),
+            show_gui=kpsp_show_gui,
+            incident_dir=kpsp_incident_dir,
+        ),
     )

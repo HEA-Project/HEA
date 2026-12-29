@@ -31,6 +31,20 @@ class ConfigTests(unittest.TestCase):
         config = load_config(Path(__file__).parents[1] / "config" / "hea.toml")
         self.assertEqual(config.llm.base_url, "http://127.0.0.1:9931")
         self.assertEqual(config.llm.model, "local-model")
+        self.assertTrue(config.kpsp.enabled)
+        self.assertEqual(config.kpsp.heartbeat_interval_seconds, 2.0)
+        self.assertEqual(config.kpsp.heartbeat_timeout_seconds, 15.0)
+
+    def test_reject_invalid_kpsp_heartbeat_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad-kpsp.toml"
+            path.write_text(
+                "[kpsp]\nheartbeat_interval_seconds = 5.0\n"
+                "heartbeat_timeout_seconds = 8.0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ConfigurationError):
+                load_config(path)
 
     def test_remote_llm_endpoint_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

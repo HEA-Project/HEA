@@ -1,0 +1,2 @@
+We are sorry, but it appears the HEA kernel has failed. The cause of the crash is: 
+For these cases, ensure that the program is closed. If you wish to view the documentation, scan the QR code next to Tux the penguin.

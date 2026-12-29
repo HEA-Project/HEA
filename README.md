@@ -6,6 +6,9 @@
 **Specification baseline:** HTS v1.0
 **Runtime requirements:** Python 3.11+; cryptography and argon2-cffi for encrypted memory
 
+**KPSP:** The `hea` and `hea-runtime` CLI launchers use an application-level worker supervisor on POSIX systems. It detects a stalled event loop or unexpected worker exit, records a redacted incident and presents a local emergency screen or terminal fallback. It does not prevent operating-system or hardware crashes. See [docs/KPSP.md](docs/KPSP.md) for scope, configuration and limitations.
+
+
 HEA is a modular functional-emulation project coordinated by a deterministic host. Its internal variables are computational representations and do not demonstrate consciousness or subjective feelings.
 
 ## Included in v1.32.0

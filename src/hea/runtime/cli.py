@@ -1,5 +1,4 @@
-"""Interactive local-only integrated HEA runtime command."""
-
+"""Interactive local-only integrated HEA runtime command, KPSP-supervised."""
 from __future__ import annotations
 
 import argparse
@@ -9,8 +8,14 @@ from pathlib import Path
 import sys
 
 from hea import __version__
-from hea.core.config import ConfigurationError, load_config
+from hea.core.config import ConfigurationError, KPSPConfig, load_config
 from hea.core.terminal import sanitize_terminal_text
+from hea.kpsp import KPSPSettings, run_supervised
+from hea.kpsp.supervisor import KPSPSupervisorError
+from hea.kpsp.worker import (
+    finish_worker, is_worker_process, notify_worker_started, report_worker_incident,
+    start_async_worker_heartbeat, stop_async_worker_heartbeat,
+)
 from hea.memory import EncryptedMemoryStore
 from hea.runtime import HEARuntime, RuntimeErrorHEA
 
@@ -27,17 +32,57 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _supervisor_settings(config: KPSPConfig) -> KPSPSettings:
+    return KPSPSettings(
+        enabled=config.enabled,
+        heartbeat_interval_seconds=config.heartbeat_interval_seconds,
+        heartbeat_timeout_seconds=config.heartbeat_timeout_seconds,
+        startup_timeout_seconds=config.startup_timeout_seconds,
+        shutdown_timeout_seconds=config.shutdown_timeout_seconds,
+        show_gui=config.show_gui,
+        incident_dir=config.incident_dir,
+    )
+
+
+async def _read_console_line(prompt: str) -> str:
+    """Read a cooked terminal line without blocking the event-loop heartbeat."""
+    loop = asyncio.get_running_loop()
+    try:
+        descriptor = sys.stdin.fileno()
+        future = loop.create_future()
+        print(prompt, end="", flush=True)
+
+        def on_readable() -> None:
+            if future.done():
+                return
+            line = sys.stdin.readline()
+            if line == "":
+                future.set_exception(EOFError())
+            else:
+                future.set_result(line.rstrip("\r\n"))
+
+        loop.add_reader(descriptor, on_readable)
+        try:
+            return await future
+        finally:
+            loop.remove_reader(descriptor)
+    except (AttributeError, NotImplementedError, OSError, RuntimeError):
+        return await asyncio.to_thread(input, prompt)
+
+
 async def _run(args: argparse.Namespace) -> int:
+    start_async_worker_heartbeat()
     config = load_config(args.config)
     if args.use_memory and args.memory_db is None:
         print("--use-memory requires --memory-db", file=sys.stderr)
+        stop_async_worker_heartbeat()
         return 2
     memory = None
     runtime = None
     session = None
     try:
         if args.memory_db is not None:
-            passphrase = getpass("Encrypted memory passphrase: ")
+            passphrase = await asyncio.to_thread(getpass, "Encrypted memory passphrase: ")
             memory = EncryptedMemoryStore.open(args.memory_db, passphrase)
         runtime = HEARuntime.with_local_llm(
             config,
@@ -49,7 +94,7 @@ async def _run(args: argparse.Namespace) -> int:
         print("HEA local runtime ready. Type /clear to clear this session or /exit to stop.")
         while True:
             try:
-                user_text = input("You> ")
+                user_text = await _read_console_line("You> ")
             except EOFError:
                 break
             if not user_text.strip():
@@ -75,17 +120,45 @@ async def _run(args: argparse.Namespace) -> int:
             await runtime.stop()
         elif memory is not None:
             memory.close()
+        stop_async_worker_heartbeat()
 
 
 def main() -> int:
     args = _parser().parse_args()
+    worker = is_worker_process()
+    exit_code = 2
+    if worker and not notify_worker_started(start_heartbeat=False):
+        print("KPSP supervisor channel is unavailable; refusing to start HEA.", file=sys.stderr)
+        return 78
     try:
-        return asyncio.run(_run(args))
-    except (ConfigurationError, RuntimeErrorHEA, OSError, ValueError) as exc:
+        config = load_config(args.config)
+        if not worker and config.kpsp.enabled:
+            command = [sys.executable, "-m", "hea.runtime.cli", *sys.argv[1:]]
+            return run_supervised(command, _supervisor_settings(config.kpsp))
+        try:
+            exit_code = asyncio.run(_run(args))
+        except (ConfigurationError, RuntimeErrorHEA, OSError, ValueError) as exc:
+            print(f"HEA runtime error: {exc}", file=sys.stderr)
+            exit_code = 2
+        except KeyboardInterrupt:
+            exit_code = 130
+        except Exception:
+            if worker:
+                report_worker_incident("KPSP-CORE-001", component="hea.runtime", host_state="FAILED")
+            print("HEA runtime encountered an unexpected failure.", file=sys.stderr)
+            exit_code = 1
+        return exit_code
+    except ConfigurationError as exc:
         print(f"HEA runtime error: {exc}", file=sys.stderr)
-        return 2
-    except KeyboardInterrupt:
-        return 130
+        exit_code = 2
+        return exit_code
+    except KPSPSupervisorError as exc:
+        print(f"KPSP supervisor error: {exc}", file=sys.stderr)
+        exit_code = 2
+        return exit_code
+    finally:
+        if worker:
+            finish_worker(clean=exit_code in {0, 2, 130})
 
 
 if __name__ == "__main__":

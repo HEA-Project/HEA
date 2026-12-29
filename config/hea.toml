@@ -20,3 +20,12 @@ base_url = "http://127.0.0.1:9931"
 model = "local-model"
 timeout_seconds = 60.0
 max_response_bytes = 1048576
+
+[kpsp]
+enabled = true
+heartbeat_interval_seconds = 2.0
+heartbeat_timeout_seconds = 15.0
+startup_timeout_seconds = 30.0
+shutdown_timeout_seconds = 5.0
+show_gui = true
+incident_dir = "logs/kpsp/incidents"

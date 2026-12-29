@@ -1,0 +1,13 @@
+HEA HAS STOPPED SAFELY
+
+HEA detected a critical internal failure and stopped its services to protect the current process state.
+
+Incident code: {incident_code}
+Incident ID: {incident_id}
+Time (UTC): {occurred_at}
+Cleanup status: {cleanup_status}
+
+The HEA worker will not restart automatically. The operating system has not been asked to restart, shut down or change state.
+
+Please follow the recovery checklist before starting HEA again.
+Scan the QR code for the project's help documentation.

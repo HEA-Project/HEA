@@ -1,0 +1,129 @@
+{
+  "schema_version": "hea.kpsp.incident-catalog.v1",
+  "catalog_version": "0.2.0",
+  "status": "partially_implemented",
+  "incidents": [
+    {
+      "code": "KPSP-CORE-001",
+      "severity": "CRITICAL",
+      "scope": "global_stop",
+      "trigger": "A top-level HEA CLI startup/runtime exception escapes its managed boundary.",
+      "user_message": "A core HEA runtime component failed. HEA has stopped.",
+      "required_actions": [
+        "latch_incident",
+        "deny_new_work",
+        "revoke_execution_approvals",
+        "request_bounded_host_shutdown",
+        "record_cleanup_status",
+        "present_emergency_screen"
+      ],
+      "implementation_state": "automatic_cli_exception_report"
+    },
+    {
+      "code": "KPSP-SEC-001",
+      "severity": "CRITICAL",
+      "scope": "global_stop",
+      "trigger": "A core permission boundary or security invariant fails and continued operation cannot be trusted.",
+      "user_message": "A security invariant could not be verified. HEA has stopped.",
+      "required_actions": [
+        "latch_incident",
+        "deny_new_work",
+        "revoke_execution_approvals",
+        "request_bounded_host_shutdown",
+        "record_cleanup_status",
+        "present_emergency_screen"
+      ],
+      "implementation_state": "global_worker_report_api_no_builtin_detector"
+    },
+    {
+      "code": "KPSP-AUDIT-001",
+      "severity": "CRITICAL",
+      "scope": "policy_dependent",
+      "trigger": "Required audit persistence is unavailable or invalid while a protected operation depends on it.",
+      "user_message": "Required security auditing is unavailable. Protected operations have been blocked.",
+      "required_actions": [
+        "deny_protected_operations",
+        "latch_incident_if_policy_requires_global_stop",
+        "record_cleanup_status",
+        "present_emergency_screen_if_global_stop"
+      ],
+      "implementation_state": "catalogued_policy_handler_not_yet_wired"
+    },
+    {
+      "code": "KPSP-MEM-001",
+      "severity": "CRITICAL",
+      "scope": "component_isolation_by_default",
+      "trigger": "Encrypted-memory authentication or integrity validation fails.",
+      "user_message": "Encrypted memory could not be verified. Memory-dependent features have been disabled.",
+      "required_actions": [
+        "isolate_memory_store",
+        "deny_memory_dependent_operations",
+        "preserve_encrypted_files",
+        "escalate_only_if_memory_is_a_required_core_dependency"
+      ],
+      "implementation_state": "catalogued_component_isolation_not_yet_wired"
+    },
+    {
+      "code": "KPSP-MOD-001",
+      "severity": "CRITICAL",
+      "scope": "global_stop_if_required",
+      "trigger": "A required core module fails during startup or cannot complete its shutdown contract.",
+      "user_message": "A required HEA module could not complete its lifecycle safely.",
+      "required_actions": [
+        "latch_incident_if_runtime_integrity_is_lost",
+        "deny_new_work",
+        "stop_dependants_in_reverse_dependency_order",
+        "record_failed_modules",
+        "present_emergency_screen_if_global_stop"
+      ],
+      "implementation_state": "global_worker_report_api_no_builtin_detector"
+    },
+    {
+      "code": "KPSP-WATCH-001",
+      "severity": "FATAL",
+      "scope": "global_stop",
+      "trigger": "The worker event-loop heartbeat is not renewed before the configured lease deadline.",
+      "user_message": "The HEA worker stopped responding. The supervisor contained the worker.",
+      "required_actions": [
+        "latch_incident",
+        "deny_new_work",
+        "wait_until_cleanup_deadline",
+        "terminate_only_the_isolated_hea_worker_if_required",
+        "record_cleanup_status",
+        "present_emergency_screen"
+      ],
+      "implementation_state": "automatic_worker_heartbeat_monitor"
+    },
+    {
+      "code": "KPSP-EXIT-001",
+      "severity": "FATAL",
+      "scope": "supervisor_containment",
+      "trigger": "The worker exits unexpectedly without a validated clean-stop record.",
+      "user_message": "The HEA worker exited unexpectedly. The supervisor recorded the incident.",
+      "required_actions": [
+        "classify_worker_exit",
+        "record_exit_status",
+        "present_emergency_screen"
+      ],
+      "implementation_state": "automatic_unexpected_worker_exit_monitor"
+    },
+    {
+      "code": "KPSP-DISPLAY-001",
+      "severity": "NOTICE",
+      "scope": "terminal_fallback",
+      "trigger": "The emergency GUI cannot be created or rendered.",
+      "user_message": "The graphical emergency screen is unavailable. Showing the terminal fallback.",
+      "required_actions": [
+        "write_fallback_message_to_stderr",
+        "render_terminal_art_if_supported",
+        "do_not_restart_worker"
+      ],
+      "implementation_state": "terminal_fallback_no_recursive_incident"
+    }
+  ],
+  "notes": [
+    "Only CORE is currently accepted as a worker-originated incident code.",
+    "SEC, MOD, AUDIT and MEM remain catalogue entries until their own detectors, worker latches and containment policies are implemented.",
+    "WATCH and EXIT are created by the supervisor rather than reported by the worker."
+  ]
+}

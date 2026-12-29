@@ -23,3 +23,6 @@ dist/
 
 # Local source bundles and project backups (not part of Git history)
 packages/
+
+# KPSP local incident records
+logs/kpsp/incidents/
