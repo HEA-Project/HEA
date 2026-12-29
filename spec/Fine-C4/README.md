@@ -1,8 +1,8 @@
 # Fine-C4 — Model adaptation stage
 
-**HEA release at start:** 1.28.0
+**HEA release at start:** 1.32.1
 **Specification version:** 0.2.0
-**Date:** 2026-12-28
+**Date:** 2026-12-29
 
 Fine-C4 adapts the base language model for the decision component inside HEA. The goal is not to turn HEA into a question-answer chatbot. The training examples are behavioral trajectories and next-decision/next-action transitions grounded in explicit state, observations, goals, budgets and observed outcomes.
 
@@ -25,7 +25,7 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 |---|---|---|
 | FC4-01 | Base model and technical selection | Qwen3-8B-Base selected; public Apache-2.0 model |
 | FC4-02 | Three-teacher roles and schemas | Specification completed |
-| FC4-03 | Local teacher execution and dataset engineering | Implemented and verified (1,124 tests); inference and human review still pending |
+| FC4-03 | Local teacher execution and dataset engineering | Per-candidate atomic checkpointing and validated resume implemented; synthetic tests pass; one prior Colab smoke candidate exists (rights pending) |
 | FC4-04 | Colab T4 QLoRA pipeline | Script and notebook prepared; no training run |
 | FC4-05 | GGUF Q4_K_M export | Export script prepared; no model exported |
 | FC4-06 | HEA integration | Base completion adapter and bounded decision proposal layer implemented; real model and full scheduler integration pending |

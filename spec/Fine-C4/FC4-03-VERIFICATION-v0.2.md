@@ -1,13 +1,13 @@
 # FC4-03 — Verification Report v0.2
 
-**Date:** 2026-12-28
+**Date:** 2026-12-29
 **Implementation commit:** see Git history
 **Scope:** local source, schema, prompt, notebook and deterministic rights-gate verification.
 
 ## Results
 
-- Full HEA unit test suite: **1,124 tests passed**, zero failures and errors.
-- Fine-C4 teacher pipeline tests: **6 passed**.
+- Full HEA unit test suite: **1,217 tests passed**, zero failures and errors.
+- Fine-C4 teacher pipeline tests: **8 passed**, including synthetic checkpoint/resume and checkpoint-tampering rejection.
 - All Fine-C4 JSON Schemas were parsed and checked with Draft 2020-12 validation.
 - Every Python script under `scripts/fine_c4/` parsed successfully.
 - All code cells in `FC4-03-Teachers-T4.ipynb` parsed successfully (16 notebook cells, 11 code cells).
@@ -26,14 +26,16 @@
 4. A review against a modified episode fails the exact input SHA-256 check.
 5. Teacher model IDs are pinned to the three configured public repositories.
 6. The rights approval gate fails closed on the default reject template and accepts only a completed, hash-bound approval record.
+7. Each validated candidate is atomically checkpointed; a completed scenario is skipped on resume without loading the model when no work remains.
+8. Resume rejects a candidate whose scenario metadata does not match the current catalog.
 
-## Not executed
+## Runtime verification boundary
 
-- No teacher model weights were downloaded.
-- No local or Colab model inference was run.
-- No candidate episodes or real teacher reviews have been generated.
+- A prior one-scenario Colab smoke run using the pre-checkpoint runner successfully generated and schema-validated `initiative-01-catalog_gap` on a Tesla T4. Its file was written under `/content/finec4-diagnostic-one/episode.jsonl`; it is not yet part of the persistent Drive dataset and remains `pending_review`.
+- The new checkpoint/resume implementation has been verified with synthetic model fixtures only; it has not yet been exercised against the live Colab model.
+- No 30-scenario generation run or Teacher B/C review has been completed.
 - No real rights decision has been made or marked verified.
 - No SFT dataset has been built from real teacher outputs.
 - No QLoRA training or GGUF export was run.
 
-These are runtime milestones, not implementation claims. The first actual model execution should be the one-scenario smoke test in `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb`, on a T4 runtime, before attempting the full 30-scenario pilot.
+These remain runtime milestones, not implementation claims. The next live check should use the updated Colab bundle and notebook, which will adopt the existing one-scenario candidate if it remains in the current runtime, then checkpoint each subsequent candidate to Drive before continuing.

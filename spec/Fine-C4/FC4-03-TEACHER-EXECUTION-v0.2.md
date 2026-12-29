@@ -1,8 +1,8 @@
 # FC4-03 — Local Teacher Execution Pipeline
 
 **Version:** 0.2.0
-**Status:** implementation prepared; no teacher weights downloaded and no model inference run
-**Date:** 2026-12-28
+**Status:** checkpoint/resume implementation added and synthetic-tested. A prior Colab smoke run using the pre-checkpoint runner generated one validated candidate; the revised runner has not yet been live-verified on Colab.
+**Date:** 2026-12-29
 
 ## Objective
 
@@ -40,6 +40,20 @@ All three teachers are loaded sequentially using Transformers and bitsandbytes:
 - The model is released and CUDA cache cleared before loading the next teacher.
 
 The runner refuses to load the three models simultaneously. Actual memory suitability, generation quality and runtime must be measured in the first Colab smoke test; they are not claimed as verified in this specification.
+
+## Checkpointing and resumption
+
+The generator now persists each candidate immediately after schema and semantic validation. The JSONL checkpoint is rewritten through a temporary file in the same directory and atomically replaced, so a stopped runtime cannot leave a half-written final record. A sidecar manifest (episodes.generated.jsonl.manifest.json) pins the scenario catalog, episode schema, generator prompt, model repository/revision, prompt version, generation settings and exact runner/shared-pipeline source hashes.
+
+Resume only with the same source inputs and pinned model configuration:
+
+~~~bash
+python scripts/fine_c4/run_teachers.py --stage generate --resume --episodes-output spec/Fine-C4/dataset/episodes.generated.jsonl
+~~~
+
+The runner validates every saved record before continuing. It rejects duplicate scenario/episode IDs, altered scenario state, changed schema hashes, different model provenance, malformed JSONL, or a missing/mismatched manifest. Already completed scenarios are skipped. If all requested scenarios are complete, it exits without loading the model or allocating GPU memory. If a candidate fails, prior validated candidates remain saved; rerun with --resume after addressing the cause.
+
+Use --overwrite only when intentionally discarding the current checkpoint and starting a new run. --resume and --overwrite are mutually exclusive. The Colab notebook automatically selects --resume when it finds the matching checkpoint and manifest. It can also adopt the earlier one-scenario smoke candidate from /content/finec4-diagnostic-one/episode.jsonl after strict validation, avoiding a second inference for that scenario if the original Colab runtime still contains the file.
 
 ## Scenario catalog
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +119,121 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             "status": "accepted",
         }
         return episode
+
+    def make_generated_candidate(self, scenario_input):
+        fixture = self.make_episode()
+        payload = run_teachers.build_scenario_payload(scenario_input)
+        teacher = run_teachers.TEACHERS["generator"]
+        model_info = {
+            "model_name": teacher["model_id"],
+            "model_revision": "a" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        generated = {
+            "trajectory": fixture["trajectory"],
+            "termination": fixture["termination"],
+            "evaluation": fixture["evaluation"],
+        }
+        generated["trajectory"][0]["decision"]["selected_goal_id"] = None
+
+        episode = {
+            "schema_version": "0.2.0",
+            "episode_id": str(uuid.uuid4()),
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "scenario": payload["scenario"],
+            "initial_state": payload["initial_state"],
+            **generated,
+            "provenance": {
+                "scenario_revision": f"{scenario_input['scenario_id']}@1",
+                "teacher_runs": [run_teachers.build_provenance(teacher, model_info, generated)],
+                "schema_hash": sha256_file(self.episode_schema_path),
+            },
+            "rights": {
+                "status": "pending_review",
+                "source_references": [],
+                "license_notes": "Pending explicit responsible-adult review; do not train from this candidate yet.",
+            },
+            "status": "candidate",
+        }
+        run_teachers.validate_candidate(episode, self.episode_schema)
+        return episode, model_info, generated
+
+    def test_generation_checkpoints_and_resume_without_loading_model(self):
+        scenarios = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )
+        first_scenario = scenarios[0]
+        _candidate, model_info, generated = self.make_generated_candidate(first_scenario)
+
+        class FakeTeacher:
+            instances = 0
+
+            def __init__(self, repo_id, revision, token):
+                type(self).instances += 1
+
+            def generate(self, user_prompt, max_new_tokens):
+                return generated, '{"synthetic":"unit-test"}'
+
+            def close(self):
+                return None
+
+        with tempfile.TemporaryDirectory(prefix="hea-fc4-checkpoint-test-") as temporary:
+            output = Path(temporary) / "episodes.generated.jsonl"
+            fresh_args = argparse.Namespace(
+                scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl",
+                episodes_output=output,
+                limit=1,
+                resume=False,
+                overwrite=False,
+            )
+            with (
+                mock.patch.object(run_teachers, "resolve_model", return_value=model_info),
+                mock.patch.object(run_teachers, "QuantizedTeacher", FakeTeacher),
+            ):
+                result = run_teachers.stage_generate(
+                    fresh_args, None, {"name": "synthetic-test", "total_vram_bytes": 0, "device_index": 0}
+                )
+            self.assertEqual(result, 0)
+            self.assertEqual(FakeTeacher.instances, 1)
+            self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
+            self.assertTrue(run_teachers.generation_manifest_path(output).is_file())
+
+            resume_args = argparse.Namespace(
+                scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl",
+                episodes_output=output,
+                limit=1,
+                resume=True,
+                overwrite=False,
+            )
+            with (
+                mock.patch.object(run_teachers, "resolve_model", return_value=model_info),
+                mock.patch.object(run_teachers, "QuantizedTeacher") as model_class,
+            ):
+                result = run_teachers.stage_generate(
+                    resume_args, None, {"name": "synthetic-test", "total_vram_bytes": 0, "device_index": 0}
+                )
+            self.assertEqual(result, 0)
+            model_class.assert_not_called()
+            self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
+
+    def test_resume_rejects_checkpoint_from_another_scenario_catalog(self):
+        scenarios = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )
+        candidate, model_info, _generated = self.make_generated_candidate(scenarios[0])
+        modified = json.loads(json.dumps(candidate))
+        modified["scenario"]["description"] = "Modified after generation."
+
+        with self.assertRaisesRegex(RuntimeError, "scenario metadata differs"):
+            run_teachers.validate_resume_records(
+                [modified],
+                scenarios,
+                self.episode_schema,
+                run_teachers.TEACHERS["generator"],
+                model_info,
+            )
 
     def test_scenario_catalog_has_30_unique_scenarios(self):
         path = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"

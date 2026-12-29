@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import gc
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -252,6 +254,179 @@ def load_prompt(teacher: dict[str, Any]) -> str:
     return teacher["prompt_file"].read_text(encoding="utf-8")
 
 
+def generation_manifest_path(output_path: Path) -> Path:
+    return output_path.with_name(output_path.name + ".manifest.json")
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    """Replace a file atomically so an interrupted checkpoint cannot leave a partial JSONL."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        prefix=path.name + ".",
+        suffix=".tmp",
+        dir=path.parent,
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+            stream.flush()
+            try:
+                os.fsync(stream.fileno())
+            except OSError as exc:
+                unsupported = {errno.EINVAL, errno.ENOSYS}
+                unsupported.update(
+                    value for value in (
+                        getattr(errno, "ENOTSUP", None),
+                        getattr(errno, "EOPNOTSUPP", None),
+                    )
+                    if value is not None
+                )
+                if exc.errno not in unsupported:
+                    raise
+        os.replace(temporary_path, path)
+        try:
+            directory_descriptor = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_descriptor)
+            finally:
+                os.close(directory_descriptor)
+        except OSError:
+            # The replacement is already atomic; some filesystems do not support
+            # fsync on directory descriptors.
+            pass
+    finally:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    rendered = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    atomic_write_text(path, rendered)
+
+
+def write_jsonl_atomic(path: Path, records: list[dict[str, Any]]) -> None:
+    rendered = "".join(
+        canonical_json(record).decode("utf-8") + "\n"
+        for record in records
+    )
+    atomic_write_text(path, rendered)
+
+
+def build_generation_manifest(
+    args: argparse.Namespace,
+    teacher: dict[str, Any],
+    model_info: dict[str, str],
+    prompt_template: str,
+) -> dict[str, Any]:
+    return {
+        "manifest_schema": "hea-fc4-generator-checkpoint-v1",
+        "stage": "generate",
+        "teacher_id": teacher["teacher_id"],
+        "role": teacher["role"],
+        "model": model_info,
+        "prompt_version": teacher["prompt_version"],
+        "prompt_sha256": sha256_bytes(prompt_template.encode("utf-8")),
+        "scenario_catalog_sha256": sha256_file(args.scenarios),
+        "episode_schema_sha256": sha256_file(EPISODE_SCHEMA_PATH),
+        "runner_sha256": sha256_file(Path(__file__)),
+        "shared_pipeline_sha256": sha256_file(Path(__file__).with_name("common.py")),
+        "generation": {
+            "max_new_tokens": teacher["max_new_tokens"],
+            "max_input_tokens": MAX_INPUT_TOKENS,
+            "quantization": "4-bit NF4 with double quantization; FP16 compute",
+            "do_sample": False,
+        },
+    }
+
+
+def build_scenario_payload(scenario_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "scenario": {
+            "scenario_id": scenario_input["scenario_id"],
+            "domain": scenario_input["domain"],
+            "environment_mode": "simulated",
+            "description": scenario_input["description"],
+            "seed": scenario_input["seed"],
+        },
+        "initial_state": scenario_input["initial_state"],
+        "environment_contract": scenario_input["environment_contract"],
+    }
+
+
+def validate_resume_records(
+    records: list[dict[str, Any]],
+    scenarios: list[dict[str, Any]],
+    episode_schema: dict[str, Any],
+    teacher: dict[str, Any],
+    model_info: dict[str, str],
+) -> set[str]:
+    """Fail closed unless every checkpoint record belongs to this exact pilot run."""
+    scenario_by_id = {item["scenario_id"]: item for item in scenarios}
+    completed_scenarios: set[str] = set()
+    episode_ids: set[str] = set()
+    expected_schema_hash = sha256_file(EPISODE_SCHEMA_PATH)
+
+    for record_number, episode in enumerate(records, 1):
+        if not isinstance(episode, dict):
+            raise RuntimeError(f"Checkpoint record {record_number} is not a JSON object.")
+
+        scenario = episode.get("scenario")
+        scenario_id = scenario.get("scenario_id") if isinstance(scenario, dict) else None
+        if not isinstance(scenario_id, str) or scenario_id not in scenario_by_id:
+            raise RuntimeError(
+                f"Checkpoint record {record_number} references an unknown scenario_id: {scenario_id!r}."
+            )
+        if scenario_id in completed_scenarios:
+            raise RuntimeError(f"Checkpoint contains duplicate scenario_id {scenario_id!r}.")
+
+        episode_id = episode.get("episode_id")
+        if not isinstance(episode_id, str) or episode_id in episode_ids:
+            raise RuntimeError(f"Checkpoint record {record_number} has a missing or duplicate episode_id.")
+
+        payload = build_scenario_payload(scenario_by_id[scenario_id])
+        if episode.get("scenario") != payload["scenario"]:
+            raise RuntimeError(f"{scenario_id}: checkpoint scenario metadata differs from the current catalog.")
+        if episode.get("initial_state") != payload["initial_state"]:
+            raise RuntimeError(f"{scenario_id}: checkpoint initial_state differs from the current catalog.")
+        if episode.get("status") != "candidate":
+            raise RuntimeError(f"{scenario_id}: resumable records must have status='candidate'.")
+        rights = episode.get("rights")
+        if not isinstance(rights, dict) or rights.get("status") != "pending_review":
+            raise RuntimeError(f"{scenario_id}: resumable candidates must remain pending human rights review.")
+
+        validate_candidate(episode, episode_schema)
+
+        provenance = episode.get("provenance")
+        if not isinstance(provenance, dict):
+            raise RuntimeError(f"{scenario_id}: checkpoint provenance is missing.")
+        if provenance.get("scenario_revision") != f"{scenario_id}@1":
+            raise RuntimeError(f"{scenario_id}: checkpoint scenario revision is inconsistent.")
+        if provenance.get("schema_hash") != expected_schema_hash:
+            raise RuntimeError(f"{scenario_id}: checkpoint schema hash differs from the current schema.")
+
+        teacher_runs = provenance.get("teacher_runs")
+        if not isinstance(teacher_runs, list) or len(teacher_runs) != 1:
+            raise RuntimeError(f"{scenario_id}: expected exactly one generator provenance record.")
+        parsed_output = {
+            "trajectory": episode.get("trajectory"),
+            "termination": episode.get("termination"),
+            "evaluation": episode.get("evaluation"),
+        }
+        expected_teacher_run = build_provenance(teacher, model_info, parsed_output)
+        if teacher_runs[0] != expected_teacher_run:
+            raise RuntimeError(
+                f"{scenario_id}: generator provenance differs from the pinned model/prompt configuration."
+            )
+
+        completed_scenarios.add(scenario_id)
+        episode_ids.add(episode_id)
+
+    return completed_scenarios
+
+
 def add_model_lock(lock_path: Path, role: str, details: dict[str, str]) -> None:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     if lock_path.exists():
@@ -268,79 +443,164 @@ def add_model_lock(lock_path: Path, role: str, details: dict[str, str]) -> None:
 
 
 def stage_generate(args: argparse.Namespace, token: str | None, gpu: dict[str, Any]) -> int:
-    scenarios = read_jsonl(args.scenarios)
-    if len(scenarios) != 30:
-        raise SystemExit(f"Expected the reviewed 30-scenario pilot catalog; found {len(scenarios)}.")
-    ids = [item.get("scenario_id") for item in scenarios]
+    all_scenarios = read_jsonl(args.scenarios)
+    if len(all_scenarios) != 30:
+        raise SystemExit(f"Expected the reviewed 30-scenario pilot catalog; found {len(all_scenarios)}.")
+    ids = [item.get("scenario_id") for item in all_scenarios]
     if len(set(ids)) != 30 or any(not isinstance(value, str) for value in ids):
         raise SystemExit("Scenario catalog must contain 30 unique scenario_id values.")
-    if args.limit is not None:
-        scenarios = scenarios[:args.limit]
-    if args.episodes_output.exists() and not args.overwrite:
-        raise SystemExit(f"Output exists: {args.episodes_output}. Use a new path or --overwrite.")
+
+    output_path = args.episodes_output
+    manifest_path = generation_manifest_path(output_path)
+    if args.resume:
+        if not output_path.is_file():
+            raise SystemExit(f"Cannot resume: checkpoint output does not exist: {output_path}")
+        if not manifest_path.is_file():
+            raise SystemExit(
+                f"Cannot safely resume without its manifest: {manifest_path}. "
+                "Start a new output path or explicitly use --overwrite."
+            )
+    elif (output_path.exists() or manifest_path.exists()) and not args.overwrite:
+        raise SystemExit(
+            f"Output or checkpoint manifest already exists for {output_path}. "
+            "Use --resume to continue this exact run, or --overwrite to start over."
+        )
+
+    scenarios = all_scenarios[:args.limit] if args.limit is not None else all_scenarios
     teacher = TEACHERS["generator"]
     model_info = resolve_model(teacher["model_id"], token)
-    add_model_lock(args.episodes_output.parent / "teacher-model-lock.json", "generator", model_info)
+    add_model_lock(output_path.parent / "teacher-model-lock.json", "generator", model_info)
     prompt_template = load_prompt(teacher)
     episode_schema = load_schema(EPISODE_SCHEMA_PATH)
-    output_records: list[dict[str, Any]] = []
+    expected_manifest = build_generation_manifest(args, teacher, model_info, prompt_template)
+
+    if args.resume:
+        try:
+            saved_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"Cannot read checkpoint manifest {manifest_path}: {exc}") from exc
+        if saved_manifest != expected_manifest:
+            changed = sorted(
+                key for key in set(saved_manifest) | set(expected_manifest)
+                if saved_manifest.get(key) != expected_manifest.get(key)
+            ) if isinstance(saved_manifest, dict) else ["<manifest-root>"]
+            raise SystemExit(
+                "Checkpoint manifest does not match the current model, prompt, schema or scenario catalog. "
+                f"Changed fields: {', '.join(changed)}. Refusing to mix runs."
+            )
+        output_records = read_jsonl(output_path)
+        completed_scenarios = validate_resume_records(
+            output_records, all_scenarios, episode_schema, teacher, model_info
+        )
+    else:
+        output_records = []
+        completed_scenarios: set[str] = set()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(manifest_path, expected_manifest)
+        write_jsonl_atomic(output_path, output_records)
+
+    pending = [
+        scenario for scenario in scenarios
+        if scenario["scenario_id"] not in completed_scenarios
+    ]
+    skipped_this_run = len(scenarios) - len(pending)
+    if not pending:
+        print(json.dumps({
+            "stage": "generate",
+            "gpu": gpu,
+            "generated_this_run": 0,
+            "completed_total": len(output_records),
+            "skipped_existing": skipped_this_run,
+            "remaining_in_catalog": 30 - len(completed_scenarios),
+            "output": str(output_path),
+            "manifest": str(manifest_path),
+            "message": "No pending scenarios in this invocation; the model was not loaded.",
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    print(
+        f"Checkpoint contains {len(completed_scenarios)}/30 validated candidates; "
+        f"{len(pending)} scenario(s) remain in this invocation."
+    )
+
     model = QuantizedTeacher(teacher["model_id"], model_info["model_revision"], token)
+    generated_this_run = 0
     try:
         for count, scenario_input in enumerate(scenarios, 1):
-            payload = {
-                "scenario": {
-                    "scenario_id": scenario_input["scenario_id"],
-                    "domain": scenario_input["domain"],
-                    "environment_mode": "simulated",
-                    "description": scenario_input["description"],
-                    "seed": scenario_input["seed"],
-                },
-                "initial_state": scenario_input["initial_state"],
-                "environment_contract": scenario_input["environment_contract"],
-            }
-            user_prompt = (
-                prompt_template
-                + "\n\nSCENARIO_INPUT_JSON:\n"
-                + json.dumps(payload, ensure_ascii=False, sort_keys=True)
-                + "\n\nReturn exactly one JSON object with only these top-level keys: "
-                  "trajectory, termination, evaluation. Do not include scenario, initial_state, "
-                  "provenance, rights, status, or IDs; the runner inserts those trusted fields.\n"
-            )
-            parsed, _raw = model.generate(user_prompt, teacher["max_new_tokens"])
-            if set(parsed) != {"trajectory", "termination", "evaluation"}:
-                raise ValueError(f"{scenario_input['scenario_id']}: generator returned unexpected top-level keys {sorted(parsed)}")
-            episode = {
-                "schema_version": "0.2.0",
-                "episode_id": str(uuid.uuid4()),
-                "created_at": utc_now(),
-                "scenario": payload["scenario"],
-                "initial_state": payload["initial_state"],
-                "trajectory": parsed["trajectory"],
-                "termination": parsed["termination"],
-                "evaluation": parsed["evaluation"],
-                "provenance": {
-                    "scenario_revision": f"{scenario_input['scenario_id']}@1",
-                    "teacher_runs": [build_provenance(teacher, model_info, parsed)],
-                    "schema_hash": sha256_file(EPISODE_SCHEMA_PATH),
-                },
-                "rights": {
-                    "status": "pending_review",
-                    "source_references": [],
-                    "license_notes": "Pending explicit responsible-adult review; do not train from this candidate yet.",
-                },
-                "status": "candidate",
-            }
-            validate_candidate(episode, episode_schema)
-            output_records.append(episode)
-            print(f"[{count}/{len(scenarios)}] generated {scenario_input['scenario_id']} ({len(episode['trajectory'])} steps)")
+            scenario_id = scenario_input["scenario_id"]
+            if scenario_id in completed_scenarios:
+                print(f"[{count}/{len(scenarios)}] skip {scenario_id}: already checkpointed")
+                continue
+
+            try:
+                payload = build_scenario_payload(scenario_input)
+                user_prompt = (
+                    prompt_template
+                    + "\n\nSCENARIO_INPUT_JSON:\n"
+                    + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+                    + "\n\nReturn exactly one JSON object with only these top-level keys: "
+                      "trajectory, termination, evaluation. Do not include scenario, initial_state, "
+                      "provenance, rights, status, or IDs; the runner inserts those trusted fields.\n"
+                )
+                parsed, _raw = model.generate(user_prompt, teacher["max_new_tokens"])
+                if set(parsed) != {"trajectory", "termination", "evaluation"}:
+                    raise ValueError(
+                        f"Generator returned unexpected top-level keys: {sorted(parsed)}"
+                    )
+                episode = {
+                    "schema_version": "0.2.0",
+                    "episode_id": str(uuid.uuid4()),
+                    "created_at": utc_now(),
+                    "scenario": payload["scenario"],
+                    "initial_state": payload["initial_state"],
+                    "trajectory": parsed["trajectory"],
+                    "termination": parsed["termination"],
+                    "evaluation": parsed["evaluation"],
+                    "provenance": {
+                        "scenario_revision": f"{scenario_id}@1",
+                        "teacher_runs": [build_provenance(teacher, model_info, parsed)],
+                        "schema_hash": sha256_file(EPISODE_SCHEMA_PATH),
+                    },
+                    "rights": {
+                        "status": "pending_review",
+                        "source_references": [],
+                        "license_notes": "Pending explicit responsible-adult review; do not train from this candidate yet.",
+                    },
+                    "status": "candidate",
+                }
+                validate_candidate(episode, episode_schema)
+
+                next_records = [*output_records, episode]
+                write_jsonl_atomic(output_path, next_records)
+                output_records = next_records
+                completed_scenarios.add(scenario_id)
+                generated_this_run += 1
+                print(
+                    f"[{count}/{len(scenarios)}] checkpointed {scenario_id} "
+                    f"({len(episode['trajectory'])} steps; {len(output_records)}/30 total)"
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Processing/checkpointing failed for scenario {scenario_id!r}. "
+                    f"{len(output_records)} validated candidate(s) remain saved at {output_path}. "
+                    "After addressing the cause, rerun this command with --resume."
+                ) from exc
     finally:
-        model.close()
-    write_jsonl(args.episodes_output, output_records)
+        try:
+            model.close()
+        except Exception as close_error:
+            print(f"WARNING: model cleanup reported an error: {close_error!r}", file=sys.stderr)
+
     print(json.dumps({
         "stage": "generate",
         "gpu": gpu,
-        "generated": len(output_records),
-        "output": str(args.episodes_output),
+        "generated_this_run": generated_this_run,
+        "completed_total": len(output_records),
+        "skipped_existing": skipped_this_run,
+        "remaining_in_catalog": 30 - len(completed_scenarios),
+        "output": str(output_path),
+        "manifest": str(manifest_path),
+        "checkpoint_policy": "Each candidate is schema-validated and atomically persisted before the next scenario starts.",
         "rights_status": "pending_review",
         "next_step": "A responsible adult must review each candidate and create rights-approvals.jsonl before finalization.",
     }, ensure_ascii=False, indent=2))
@@ -480,13 +740,25 @@ def main() -> int:
     parser.add_argument("--episodes-input", type=Path, default=ROOT / "spec/Fine-C4/dataset/episodes.jsonl")
     parser.add_argument("--reviews-output", type=Path, default=ROOT / "spec/Fine-C4/dataset/reviews.jsonl")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N scenarios/episodes for a smoke test.")
-    parser.add_argument("--overwrite", action="store_true")
+    output_mode = parser.add_mutually_exclusive_group()
+    output_mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume generation from a validated JSONL checkpoint and matching manifest.",
+    )
+    output_mode.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Explicitly discard an existing output/checkpoint and start a new run.",
+    )
     parser.add_argument("--allow-non-t4", action="store_true")
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
 
     if args.limit is not None and args.limit < 1:
         raise SystemExit("--limit must be at least 1.")
+    if args.resume and args.stage != "generate":
+        parser.error("--resume is only supported for --stage generate.")
     if args.stage == "plan":
         scenarios = read_jsonl(args.scenarios)
         print(json.dumps({

@@ -1,5 +1,13 @@
 # HEA change log
 
+## 1.32.1 — Crash-safe Fine-C4 candidate generation and resume
+- Changed Fine-C4 Teacher A generation to atomically persist each schema-valid candidate before starting the next scenario.
+- Added a hash-pinned generation manifest covering the scenario catalog, episode schema, teacher prompt, model revision and generation profile.
+- Added fail-closed --resume validation, duplicate prevention and skip logic; completed runs exit without loading the model.
+- Added clearer scenario-specific failure context while preserving all previously checkpointed candidates.
+- Updated the Colab notebook to resume automatically and adopt the prior one-scenario smoke candidate from the current runtime after strict provenance and schema validation.
+- Added synthetic tests for checkpoint writing, resume without model loading, and modified-candidate rejection.
+
 ## 1.32.0 — Explicit LM → VisionService → EFES Perception Bridge (I13)
 - Added desktop.efes_bridge v1.0.0 as a caller-driven one-shot composition of an assigned LM capture, the existing VisionService and EFES.
 - Added strict hea.workspace-observation.v1 JSON parsing, six allowlisted UI-indicator signal kinds, normalized bounding regions, a 16-signal limit, duplicate-key rejection and fail-closed handling of malformed or free-form model output.
