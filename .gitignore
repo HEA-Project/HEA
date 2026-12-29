@@ -20,3 +20,6 @@ dist/
 *.secret
 .env
 .env.*
+
+# Local source bundles and project backups (not part of Git history)
+packages/

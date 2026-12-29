@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {
     ".git", ".venv", ".venv-fc4", ".test-deps", ".test-deps-fc4",
     "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-    ".cache", "node_modules", "dist", "build",
+    ".cache", "node_modules", "dist", "build", "packages",
 }
 SKIP_FILE_PATTERNS = (
     ".env", ".env.*", "*.gguf", "*.safetensors", "*.ckpt", "*.pt", "*.pth",
