@@ -313,6 +313,33 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertIn(goal["goal_id"], model.prompts[1])
         self.assertIn("selected_goal_id", model.prompts[1])
 
+    def test_terminal_stop_normalization_is_narrow_and_preserves_input(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        _candidate, model_info, output = self.make_generated_candidate(scenario)
+        output["trajectory"][-1]["phase"] = "stop"
+        output["trajectory"][-1]["action"] = {"kind": "stop", "target": "none", "parameters": {}}
+        normalized = run_teachers.normalize_terminal_stop(output)
+        self.assertEqual(output["trajectory"][-1]["action"]["kind"], "stop")
+        self.assertEqual(normalized["trajectory"][-1]["action"]["kind"], "idle")
+        candidate = run_teachers.build_candidate_record(
+            scenario, normalized, run_teachers.TEACHERS["generator"], model_info
+        )
+        run_teachers.validate_candidate(candidate, self.episode_schema)
+        for change in (
+            {"phase": "act"},
+            {"action": {"kind": "stop", "target": "internal", "parameters": {}}},
+            {"action": {"kind": "stop", "target": "none", "parameters": {"x": 1}}},
+        ):
+            changed = copy.deepcopy(output)
+            changed["trajectory"][-1].update(change)
+            self.assertEqual(run_teachers.normalize_terminal_stop(changed), changed)
+        nonterminal = copy.deepcopy(output)
+        nonterminal["trajectory"].append(copy.deepcopy(nonterminal["trajectory"][-1]))
+        nonterminal["trajectory"][-1]["phase"] = "idle"
+        self.assertEqual(run_teachers.normalize_terminal_stop(nonterminal), nonterminal)
+
     def test_prior_runner_checkpoint_migrates_without_changing_other_fields(self):
         teacher = run_teachers.TEACHERS["generator"]
         model = {
@@ -337,6 +364,18 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         )
         prior["scenario_catalog_sha256"] = "0" * 64
         self.assertIsNone(run_teachers.compatible_legacy_prompt_descriptor(prior, expected))
+        previous = {**expected, **run_teachers.PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR}
+        self.assertEqual(
+            run_teachers.compatible_legacy_prompt_descriptor(previous, expected),
+            run_teachers.PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
+        )
+        self.assertEqual(
+            run_teachers.validate_compatible_prompt_history([
+                run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+                run_teachers.PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
+            ]),
+            {teacher["prompt_version"]},
+        )
 
     def test_legacy_v0_2_checkpoint_manifest_is_recognized_only_when_exact(self):
         teacher = run_teachers.TEACHERS["generator"]

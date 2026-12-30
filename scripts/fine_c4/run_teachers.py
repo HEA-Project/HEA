@@ -46,6 +46,15 @@ PRIOR_GENERATOR_PROMPT_DESCRIPTOR = {
     "runner_sha256": "100c5c5495d34198dd616d5fbb63fdae83cce43664fa965f7cee81825183ff28",
     "shared_pipeline_sha256": LEGACY_GENERATOR_SHARED_PIPELINE_SHA256,
 }
+PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "f444c7dce1462c9af949c7a6fa565c04dd5f9b0721251165f21bd685d9b2f77f",
+}
+PUBLISHED_GENERATOR_DESCRIPTORS = (
+    LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
+    PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
+)
 
 TEACHERS = {
     "generator": {
@@ -308,6 +317,25 @@ def build_candidate_record(
     }
 
 
+def normalize_terminal_stop(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Normalize an unambiguous terminal stop action to the schema's idle action."""
+    trajectory = parsed.get("trajectory")
+    if not isinstance(trajectory, list) or not trajectory:
+        return parsed
+    step = trajectory[-1]
+    if not isinstance(step, dict) or step.get("phase") != "stop":
+        return parsed
+    action = step.get("action")
+    if (
+        not isinstance(action, dict) or action.get("kind") != "stop"
+        or action.get("target") != "none" or action.get("parameters") != {}
+    ):
+        return parsed
+    updated = {**step, "action": {**action, "kind": "idle"}}
+    print("Normalized terminal stop/none action to idle/none.", flush=True)
+    return {**parsed, "trajectory": [*trajectory[:-1], updated]}
+
+
 def build_validation_repair_prompt(
     original_prompt: str, validation_error: str, goal_ids: list[str] | None = None,
     repair_attempt: int = 1,
@@ -327,6 +355,10 @@ def build_validation_repair_prompt(
         + "Every decision.selected_goal_id must be one of these exact IDs or null. "
         + "Every termination.completed_goal_ids entry must use a declared ID. "
         + "Do not invent, rename, or abbreviate goal IDs.\n"
+        + "ALLOWED ACTION/TARGET PAIRS: " + json.dumps(ACTION_TARGETS) + "\n"
+        + "The phase may be 'stop', but action.kind must never be 'stop'. "
+        + "For a terminal step with no action, use phase 'stop' and action "
+        + '{"kind":"idle","target":"none","parameters":{}}.\n'
         + (
             "This is the final repair. Prefer a short valid trajectory. "
             "Copy goal IDs character for character from the declared list.\n"
@@ -349,6 +381,7 @@ def generate_validated_candidate(
     for attempt in range(MAX_CANDIDATE_REPAIR_ATTEMPTS + 1):
         parsed, _raw = model.generate(prompt, teacher["max_new_tokens"])
         try:
+            parsed = normalize_terminal_stop(parsed)
             episode = build_candidate_record(scenario_input, parsed, teacher, model_info)
             validate_candidate(episode, episode_schema)
             return episode, parsed
@@ -375,8 +408,8 @@ def compatible_legacy_prompt_descriptor(
         for key in all_keys
     ):
         return None
-    for descriptor in (LEGACY_GENERATOR_PROMPT_DESCRIPTOR, PRIOR_GENERATOR_PROMPT_DESCRIPTOR):
-        if descriptor == PRIOR_GENERATOR_PROMPT_DESCRIPTOR and any(
+    for descriptor in PUBLISHED_GENERATOR_DESCRIPTORS:
+        if descriptor != LEGACY_GENERATOR_PROMPT_DESCRIPTOR and any(
             expected_manifest.get(key) != descriptor[key]
             for key in ("prompt_version", "prompt_sha256", "shared_pipeline_sha256")
         ):
@@ -391,7 +424,7 @@ def validate_compatible_prompt_history(prior_prompts: object) -> set[str]:
     if not isinstance(prior_prompts, list):
         raise ValueError("Checkpoint prompt history must be a list")
     for descriptor in prior_prompts:
-        if descriptor not in (LEGACY_GENERATOR_PROMPT_DESCRIPTOR, PRIOR_GENERATOR_PROMPT_DESCRIPTOR):
+        if descriptor not in PUBLISHED_GENERATOR_DESCRIPTORS:
             raise ValueError("Checkpoint contains an unknown or modified prior prompt descriptor")
     return {item["prompt_version"] for item in prior_prompts}
 

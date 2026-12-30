@@ -96,3 +96,14 @@ at most two repair attempts. It still rejects undeclared goals and checkpoints
 only validated candidates. The published 1.33.5 runner descriptor is accepted
 for migration when the remaining manifest fields match. Previously validated
 records retain their provenance. Live Colab generation remains to be verified.
+
+## FC4-03 1.33.7 — terminal action normalization
+
+A final step with phase `stop`, action kind `stop`, target `none` and empty
+parameters is normalized to the schema-valid `idle` action. The phase remains
+`stop`. The runner logs the normalization and computes provenance over the
+normalized output. Other invalid actions still require repair or fail validation.
+
+The exact 1.33.6 runner descriptor is recognized for checkpoint migration when
+the remaining manifest fields match. Existing candidates are preserved.
+Live Colab generation remains unverified.

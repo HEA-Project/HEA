@@ -230,3 +230,8 @@ For the undeclared-goal failure in `initiative-04-inventory_audit`, use
 `HEA-Colab-FC4-03-v1.33.6.zip`. Keep the existing dataset and manifest in
 Drive. The runner can migrate the exact 1.33.5 runner manifest after checking
 the other fields and will resume from validated candidates.
+
+For the terminal `stop` action error, use
+`FC4-03-Teachers-T4-v1.33.7.ipynb` with `HEA-Colab-FC4-03-v1.33.7.zip`.
+Keep the existing Drive candidate file and manifest. The runner can migrate
+the exact 1.33.6 manifest and resume the remaining scenarios.
