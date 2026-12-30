@@ -4,7 +4,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .coverage
-logs/*
+logs/
 build/
 dist/
 .test-deps/
