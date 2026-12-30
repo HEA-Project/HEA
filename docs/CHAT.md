@@ -47,3 +47,7 @@ The CLI requests the database passphrase interactively. It does not accept passp
 - Retrieved content remains untrusted. Prompt injection cannot be guaranteed impossible.
 - Actual generation quality and latency depend on the configured model and its chat template.
 - Target-laptop performance has not yet been measured.
+
+## EFES presentation adapter (opt-in)
+
+The integrated runtime chat can consume the current numerical EFES snapshot through a read-only style adapter. Enable it at startup with `hea-runtime --efes-style`, or toggle it during a session with `/efes on` and `/efes off`. It is OFF by default. The adapter changes only response presentation preferences (detail, tone and structure). It cannot access tools, capabilities, permissions, authorization or action dispatch. The style text explicitly states this boundary. `hea-efes-demo` demonstrates the deterministic event → appraisal → state → style instruction → response-preview path using synthetic inputs; the preview is a template, not an LLM generation.

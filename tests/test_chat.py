@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from hea.chat import ChatEngine, ChatError, ChatInputError, ChatMemoryError, ChatSettings
+from hea.efes.engine import AffectVector
 from hea.llm import GenerationResult, LLMService, TokenUsage
 from hea.memory import EncryptedMemoryStore, KDFParameters, MemoryKind
 
@@ -200,6 +201,30 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
                 engine = ChatEngine(LLMService(self.backend), memory=store)
                 await engine.send(engine.new_session(), "robotics", use_memory=True)
                 self.assertEqual(store.record_count, count_before)
+
+    async def test_efes_style_is_disabled_by_default(self):
+        self.assertFalse(self.engine.efes_style_enabled)
+        await self.engine.send(self.session, "hello")
+        self.assertNotIn("PRESENTATION STYLE ONLY", self.backend.requests[-1].messages[0].content)
+
+    async def test_efes_style_toggle_changes_only_system_presentation_instruction(self):
+        state = AffectVector(valence=0.1, arousal=0.15, dominance=0.0)
+        engine = ChatEngine(LLMService(self.backend), affect_provider=lambda: state)
+        engine.set_efes_style_enabled(True)
+        await engine.send(engine.new_session(), "hello")
+        styled = self.backend.requests[-1].messages[0].content
+        self.assertIn("detail=expanded", styled)
+        self.assertIn("permissions", styled)
+        engine.set_efes_style_enabled(False)
+        await engine.send(engine.new_session(), "hello")
+        neutral = self.backend.requests[-1].messages[0].content
+        self.assertNotIn("PRESENTATION STYLE ONLY", neutral)
+
+    async def test_efes_style_requires_typed_affect_snapshot(self):
+        engine = ChatEngine(LLMService(self.backend), affect_provider=lambda: {"valence": 1})
+        engine.set_efes_style_enabled(True)
+        with self.assertRaises(ChatError):
+            await engine.send(engine.new_session(), "hello")
 
     async def test_settings_require_even_history_pair_limits(self):
         with self.assertRaises(ValueError):

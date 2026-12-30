@@ -1,5 +1,14 @@
 # HEA change log
 
+## 1.33.0 — EFES chat presentation integration and project consolidation
+- Added a deterministic, presentation-only EFES style adapter for chat; it changes detail, tone and structure only and explicitly cannot modify safety rules, permissions, authorization, tools or actions.
+- Connected the integrated runtime chat to a read-only provider of the current EFES affect vector. The adapter remains disabled by default and can be toggled with `--efes-style`, `/efes on` and `/efes off`.
+- Added `hea-efes-demo`, a synthetic end-to-end demonstration of event → appraisal → state → style instruction → response preview; it does not claim to invoke an LLM.
+- Added automated tests for distinct-state prompt differences, default-off behavior, toggle behavior and security-boundary wording.
+- Added GitHub Actions CI for compilation and the complete unittest suite, including declared Pillow and jsonschema test dependencies.
+- Replaced the stale README with installation, capabilities, maturity and limitation documentation; historical release notes remain in CHANGELOG.md.
+- Marked unintegrated LM/LRMM/vision/avatar and advanced EFES pipelines as opt-in/experimental where appropriate; no new EFES subsystem was introduced.
+
 ## 1.32.1 — Crash-safe Fine-C4 candidate generation and resume
 - Changed Fine-C4 Teacher A generation to atomically persist each schema-valid candidate before starting the next scenario.
 - Added a hash-pinned generation manifest covering the scenario catalog, episode schema, teacher prompt, model revision and generation profile.
