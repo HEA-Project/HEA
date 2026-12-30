@@ -4,9 +4,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 .coverage
-logs/*.jsonl
+logs/*
 build/
 dist/
+.test-deps/
 
 # Encrypted memory databases, WAL sidecars and backups
 *.sqlite
@@ -16,13 +17,10 @@ dist/
 *-shm
 *.memory-backup
 # Secrets and local key material
-*.key
+*.packages
 *.secret
 .env
 .env.*
 
 # Local source bundles and project backups (not part of Git history)
 packages/
-
-# KPSP local incident records
-logs/kpsp/incidents/
