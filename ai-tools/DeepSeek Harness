@@ -1,4 +1,4 @@
 #!/bin/bash
 
-# Start DeepSeek Harness for Linux
+# Start DeepSeek Harness for Linux (u need to have DeepSeek Harness installed.)
 npx @deepseek-ai/dsh web
