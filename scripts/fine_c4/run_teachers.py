@@ -25,7 +25,7 @@ REVIEW_SCHEMA_PATH = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json
 LICENSE_ID = "apache-2.0"
 LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 MAX_INPUT_TOKENS = 6144
-MAX_CANDIDATE_REPAIR_ATTEMPTS = 1
+MAX_CANDIDATE_REPAIR_ATTEMPTS = 2
 GENERATOR_TERMINATION_REASONS = (
     "goal_completed", "budget_exhausted", "blocked", "no_useful_action",
     "uncertainty_too_high", "time_limit", "external_stop",
@@ -38,6 +38,12 @@ LEGACY_GENERATOR_PROMPT_DESCRIPTOR = {
     "prompt_version": LEGACY_GENERATOR_PROMPT_VERSION,
     "prompt_sha256": LEGACY_GENERATOR_PROMPT_SHA256,
     "runner_sha256": LEGACY_GENERATOR_RUNNER_SHA256,
+    "shared_pipeline_sha256": LEGACY_GENERATOR_SHARED_PIPELINE_SHA256,
+}
+PRIOR_GENERATOR_PROMPT_DESCRIPTOR = {
+    "prompt_version": "generator-v0.2.1",
+    "prompt_sha256": "a6b8c9aa7a468c0afe36118bf5c3d03ad9aea8d12a01857f4de5ed3b9f0505a3",
+    "runner_sha256": "100c5c5495d34198dd616d5fbb63fdae83cce43664fa965f7cee81825183ff28",
     "shared_pipeline_sha256": LEGACY_GENERATOR_SHARED_PIPELINE_SHA256,
 }
 
@@ -255,7 +261,10 @@ def validate_candidate(episode: dict[str, Any], schema: dict[str, Any]) -> None:
             raise ValueError("Candidate step_index values must be contiguous from zero.")
         selected = step["decision"]["selected_goal_id"]
         if selected is not None and selected not in goal_ids:
-            raise ValueError(f"Step {index} selects an undeclared goal.")
+            raise ValueError(
+                f"Step {index} selects an undeclared goal. "
+                f"Declared goal IDs: {sorted(goal_ids)}."
+            )
         action = step["action"]
         if ACTION_TARGETS.get(action["kind"]) != action["target"]:
             raise ValueError(f"Step {index} has an action/target pair outside the allowlist.")
@@ -299,8 +308,11 @@ def build_candidate_record(
     }
 
 
-def build_validation_repair_prompt(original_prompt: str, validation_error: str) -> str:
-    """Ask the teacher for one corrected object without weakening the schema."""
+def build_validation_repair_prompt(
+    original_prompt: str, validation_error: str, goal_ids: list[str] | None = None,
+    repair_attempt: int = 1,
+) -> str:
+    """Ask the teacher for a corrected object without weakening the schema."""
     allowed = " | ".join(GENERATOR_TERMINATION_REASONS)
     return (
         original_prompt
@@ -311,6 +323,15 @@ def build_validation_repair_prompt(original_prompt: str, validation_error: str) 
         + allowed + ". The per-step decision.reason_codes list is a different field with a "
         + "different vocabulary. In particular, 'goal_progress' is valid only in "
         + "decision.reason_codes and is NEVER valid in termination.reason.\n"
+        + "DECLARED GOAL IDS: " + json.dumps(goal_ids or [], ensure_ascii=False) + "\n"
+        + "Every decision.selected_goal_id must be one of these exact IDs or null. "
+        + "Every termination.completed_goal_ids entry must use a declared ID. "
+        + "Do not invent, rename, or abbreviate goal IDs.\n"
+        + (
+            "This is the final repair. Prefer a short valid trajectory. "
+            "Copy goal IDs character for character from the declared list.\n"
+            if repair_attempt > 1 else ""
+        )
         + "VALIDATION ERRORS:\n" + validation_error[:6000] + "\n"
     )
 
@@ -323,7 +344,7 @@ def generate_validated_candidate(
     model_info: dict[str, str],
     episode_schema: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Generate and validate a candidate, allowing one targeted correction attempt."""
+    """Generate and validate a candidate with bounded targeted corrections."""
     prompt = user_prompt
     for attempt in range(MAX_CANDIDATE_REPAIR_ATTEMPTS + 1):
         parsed, _raw = model.generate(prompt, teacher["max_new_tokens"])
@@ -336,14 +357,15 @@ def generate_validated_candidate(
                 raise ValueError(
                     f"Candidate remained invalid after {MAX_CANDIDATE_REPAIR_ATTEMPTS} repair attempt(s): {exc}"
                 ) from exc
-            prompt = build_validation_repair_prompt(user_prompt, str(exc))
+            goal_ids = [goal["goal_id"] for goal in scenario_input["initial_state"]["goals"]]
+            prompt = build_validation_repair_prompt(user_prompt, str(exc), goal_ids, attempt + 1)
     raise RuntimeError("Candidate generation exited without a validated candidate")
 
 
 def compatible_legacy_prompt_descriptor(
     saved_manifest: dict[str, Any], expected_manifest: dict[str, Any]
 ) -> dict[str, str] | None:
-    """Recognize only the exact published v0.2 prompt/runner pair for safe checkpoint continuation."""
+    """Recognize exact published prompt/runner pairs for checkpoint continuation."""
     if not isinstance(saved_manifest, dict):
         return None
     allowed_changed = {"prompt_version", "prompt_sha256", "runner_sha256"}
@@ -353,22 +375,23 @@ def compatible_legacy_prompt_descriptor(
         for key in all_keys
     ):
         return None
-    if (
-        saved_manifest.get("prompt_version") != LEGACY_GENERATOR_PROMPT_VERSION
-        or saved_manifest.get("prompt_sha256") != LEGACY_GENERATOR_PROMPT_SHA256
-        or saved_manifest.get("runner_sha256") != LEGACY_GENERATOR_RUNNER_SHA256
-        or saved_manifest.get("shared_pipeline_sha256") != LEGACY_GENERATOR_SHARED_PIPELINE_SHA256
-    ):
-        return None
-    return dict(LEGACY_GENERATOR_PROMPT_DESCRIPTOR)
+    for descriptor in (LEGACY_GENERATOR_PROMPT_DESCRIPTOR, PRIOR_GENERATOR_PROMPT_DESCRIPTOR):
+        if descriptor == PRIOR_GENERATOR_PROMPT_DESCRIPTOR and any(
+            expected_manifest.get(key) != descriptor[key]
+            for key in ("prompt_version", "prompt_sha256", "shared_pipeline_sha256")
+        ):
+            continue
+        if all(saved_manifest.get(key) == value for key, value in descriptor.items()):
+            return dict(descriptor)
+    return None
 
 
 def validate_compatible_prompt_history(prior_prompts: object) -> set[str]:
-    """Accept only the exact published legacy generator prompt descriptor."""
+    """Accept only exact published generator descriptors."""
     if not isinstance(prior_prompts, list):
         raise ValueError("Checkpoint prompt history must be a list")
     for descriptor in prior_prompts:
-        if descriptor != LEGACY_GENERATOR_PROMPT_DESCRIPTOR:
+        if descriptor not in (LEGACY_GENERATOR_PROMPT_DESCRIPTOR, PRIOR_GENERATOR_PROMPT_DESCRIPTOR):
             raise ValueError("Checkpoint contains an unknown or modified prior prompt descriptor")
     return {item["prompt_version"] for item in prior_prompts}
 

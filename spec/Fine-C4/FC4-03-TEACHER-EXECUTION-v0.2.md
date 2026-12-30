@@ -224,3 +224,9 @@ Use `FC4-03-Teachers-T4-v1.33.5.ipynb` with
 `HEA-Colab-FC4-03-v1.33.5.zip`. Existing Drive checkpoints should be retained.
 If generation fails, include the last output shown in the exception when
 reporting the error.
+
+For the undeclared-goal failure in `initiative-04-inventory_audit`, use
+`FC4-03-Teachers-T4-v1.33.6.ipynb` with
+`HEA-Colab-FC4-03-v1.33.6.zip`. Keep the existing dataset and manifest in
+Drive. The runner can migrate the exact 1.33.5 runner manifest after checking
+the other fields and will resume from validated candidates.

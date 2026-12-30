@@ -200,6 +200,10 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertEqual(FakeTeacher.instances, 1)
             self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
             self.assertTrue(run_teachers.generation_manifest_path(output).is_file())
+            manifest_path = run_teachers.generation_manifest_path(output)
+            prior_manifest = json.loads(manifest_path.read_text())
+            prior_manifest.update(run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR)
+            run_teachers.write_json_atomic(manifest_path, prior_manifest)
 
             resume_args = argparse.Namespace(
                 scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl",
@@ -218,6 +222,11 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertEqual(result, 0)
             model_class.assert_not_called()
             self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
+            migrated = json.loads(manifest_path.read_text())
+            self.assertIn(
+                run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+                migrated["compatible_prior_prompts"],
+            )
 
     def test_generator_prompt_separates_termination_reason_from_step_reason_codes(self):
         prompt = run_teachers.load_prompt(run_teachers.TEACHERS["generator"])
@@ -257,7 +266,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         self.assertEqual(parsed, valid_output)
         run_teachers.validate_candidate(episode, self.episode_schema)
 
-    def test_candidate_repair_is_bounded_to_one_attempt(self):
+    def test_candidate_repair_is_bounded(self):
         scenarios = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
         scenario = scenarios[0]
         _candidate, model_info, valid_output = self.make_generated_candidate(scenario)
@@ -272,12 +281,62 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 return invalid_output, "synthetic-invalid-json"
 
         model = FakeTeacher()
-        with self.assertRaisesRegex(ValueError, "remained invalid after 1 repair attempt"):
+        with self.assertRaisesRegex(ValueError, "remained invalid after 2 repair attempt"):
             run_teachers.generate_validated_candidate(
                 model, "BASE PROMPT", scenario, run_teachers.TEACHERS["generator"],
                 model_info, self.episode_schema,
             )
-        self.assertEqual(model.calls, 2)
+        self.assertEqual(model.calls, 3)
+
+    def test_undeclared_goal_repair_lists_exact_scenario_ids(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[3]
+        _candidate, model_info, valid_output = self.make_generated_candidate(scenario)
+        invalid_output = copy.deepcopy(valid_output)
+        invalid_output["trajectory"][0]["decision"]["selected_goal_id"] = "invented-goal"
+
+        class FakeTeacher:
+            def __init__(self):
+                self.prompts = []
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                return (invalid_output if len(self.prompts) == 1 else valid_output), ""
+
+        model = FakeTeacher()
+        run_teachers.generate_validated_candidate(
+            model, "BASE", scenario, run_teachers.TEACHERS["generator"],
+            model_info, self.episode_schema,
+        )
+        self.assertEqual(len(model.prompts), 2)
+        for goal in scenario["initial_state"]["goals"]:
+            self.assertIn(goal["goal_id"], model.prompts[1])
+        self.assertIn("selected_goal_id", model.prompts[1])
+
+    def test_prior_runner_checkpoint_migrates_without_changing_other_fields(self):
+        teacher = run_teachers.TEACHERS["generator"]
+        model = {
+            "model_name": teacher["model_id"], "model_revision": "a" * 40,
+            "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        args = argparse.Namespace(scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
+        expected = run_teachers.build_generation_manifest(
+            args, teacher, model, run_teachers.load_prompt(teacher)
+        )
+        prior = {**expected, **run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR}
+        self.assertEqual(
+            run_teachers.compatible_legacy_prompt_descriptor(prior, expected),
+            run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+        )
+        self.assertEqual(
+            run_teachers.validate_compatible_prompt_history([
+                run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR
+            ]),
+            {teacher["prompt_version"]},
+        )
+        prior["scenario_catalog_sha256"] = "0" * 64
+        self.assertIsNone(run_teachers.compatible_legacy_prompt_descriptor(prior, expected))
 
     def test_legacy_v0_2_checkpoint_manifest_is_recognized_only_when_exact(self):
         teacher = run_teachers.TEACHERS["generator"]

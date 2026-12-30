@@ -88,3 +88,11 @@ smoke files. The source bundle is unchanged from 1.33.4.
 
 The underlying Colab generation failure remains unconfirmed until the child
 process output is available. Keep the existing Drive dataset and checkpoints.
+
+## FC4-03 1.33.6 — declared goal repair
+
+The runner now lists the scenario's exact goal IDs in repair prompts and permits
+at most two repair attempts. It still rejects undeclared goals and checkpoints
+only validated candidates. The published 1.33.5 runner descriptor is accepted
+for migration when the remaining manifest fields match. Previously validated
+records retain their provenance. Live Colab generation remains to be verified.
