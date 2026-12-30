@@ -1,6 +1,6 @@
 # EFES subsystem maturity inventory
 
-**Reviewed for HEA 1.33.0**
+**Reviewed for HEA 1.33.1**
 
 Presence in the repository does not imply production readiness or runtime integration.
 

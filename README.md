@@ -1,6 +1,6 @@
 # HEA — Human Emulation Architecture
 
-**Version:** 1.33.0 · **Status:** research and software prototype · **Python:** 3.11+ · **License:** MIT
+**Version:** 1.33.1 · **Status:** research and software prototype · **Python:** 3.11+ · **License:** MIT
 
 HEA is a modular local software architecture for functional emulation of selected cognitive and affect-related processes. It combines a deterministic host, local language-model interface, bounded chat, encrypted memory, autonomy decision contracts and the EFES affect-state prototype.
 
@@ -14,7 +14,7 @@ HEA's internal numerical states are computational representations. They are not 
 - **EFES chat style adapter (opt-in):** the integrated runtime can translate the current EFES vector into bounded presentation preferences (tone, detail and structure). It is OFF by default and cannot change safety rules, permissions, authorization, available tools or actions.
 - **Encrypted memory:** authenticated encryption and Argon2id-derived keys, with explicit retrieval and data-kind boundaries.
 - **KPSP:** POSIX CLI worker supervision, heartbeat monitoring and incident reporting; see [docs/KPSP.md](docs/KPSP.md).
-- **Fine-C4 tooling:** dataset validation, teacher pipeline and Colab training assets. GPU training is environment-dependent and is not part of default CI.
+- **Fine-C4 tooling:** schema-validated teacher pipeline, resumable Colab candidate generation and training assets. FC4-03 Teacher A uses the disambiguated v0.2.1 prompt with one bounded repair attempt; GPU inference/training remains environment-dependent and is not part of default CI.
 
 ## Installation
 

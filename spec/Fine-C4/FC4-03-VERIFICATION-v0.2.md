@@ -39,3 +39,12 @@
 - No QLoRA training or GGUF export was run.
 
 These remain runtime milestones, not implementation claims. The next live check should use the updated Colab bundle and notebook, which will adopt the existing one-scenario candidate if it remains in the current runtime, then checkpoint each subsequent candidate to Drive before continuing.
+
+
+## Follow-up fix — HEA 1.33.1 / FC4-03 notebook 1.33.1
+
+- Corrected prompt ambiguity between the `termination.reason` enum and per-step `decision.reason_codes`; these fields now have separate headings and explicit non-interchangeability.
+- Added one bounded validation-repair attempt; invalid output remains uncheckpointed and the original schema remains authoritative.
+- Added exact migration support for the published v1.32.2 checkpoint manifest, preserving per-candidate `generator-v0.2` provenance while new candidates use `generator-v0.2.1`.
+- Synthetic regression coverage includes the reported `termination.reason = goal_progress` error and checkpoint continuation.
+- The fix has not yet been exercised against a live Colab T4 inference run; the updated v1.33.1 bundle and notebook must be run in Colab to verify model behavior.

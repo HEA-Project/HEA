@@ -1,7 +1,7 @@
 # FC4-03 — Local Teacher Execution Pipeline
 
 **Version:** 0.2.0
-**Status:** checkpoint/resume implementation added and synthetic-tested. A prior Colab smoke run using the pre-checkpoint runner generated one validated candidate; the revised runner has not yet been live-verified on Colab.
+**Status:** checkpoint/resume, one bounded validation-repair attempt and exact v1.32.2 checkpoint migration are implemented and synthetic-tested. The v1.33.1 Colab rerun has not yet been live-verified.
 **Date:** 2026-12-29
 
 ## Objective
@@ -43,7 +43,7 @@ The runner refuses to load the three models simultaneously. Actual memory suitab
 
 ## Checkpointing and resumption
 
-The generator now persists each candidate immediately after schema and semantic validation. The JSONL checkpoint is rewritten through a temporary file in the same directory and atomically replaced, so a stopped runtime cannot leave a half-written final record. A sidecar manifest (episodes.generated.jsonl.manifest.json) pins the scenario catalog, episode schema, generator prompt, model repository/revision, prompt version, generation settings and exact runner/shared-pipeline source hashes.
+The generator now persists each candidate immediately after schema and semantic validation. The JSONL checkpoint is rewritten through a temporary file in the same directory and atomically replaced, so a stopped runtime cannot leave a half-written final record. A sidecar manifest (episodes.generated.jsonl.manifest.json) pins the scenario catalog, episode schema, generator prompt, model repository/revision, prompt version, generation settings and exact runner/shared-pipeline source hashes. Teacher A prompt v0.2.1 separately defines the seven-value top-level `termination.reason` enum and the eleven-value per-step `decision.reason_codes` enum. In particular, `goal_progress` belongs only to `decision.reason_codes`; it is invalid in `termination.reason`.
 
 Resume only with the same source inputs and pinned model configuration:
 
@@ -51,7 +51,7 @@ Resume only with the same source inputs and pinned model configuration:
 python scripts/fine_c4/run_teachers.py --stage generate --resume --episodes-output spec/Fine-C4/dataset/episodes.generated.jsonl
 ~~~
 
-The runner validates every saved record before continuing. It rejects duplicate scenario/episode IDs, altered scenario state, changed schema hashes, different model provenance, malformed JSONL, or a missing/mismatched manifest. Already completed scenarios are skipped. If all requested scenarios are complete, it exits without loading the model or allocating GPU memory. If a candidate fails, prior validated candidates remain saved; rerun with --resume after addressing the cause.
+The runner validates every saved record before continuing. It rejects duplicate scenario/episode IDs, altered scenario state, changed schema hashes, different model provenance, malformed JSONL, or a missing/mismatched manifest. Already completed scenarios are skipped. If all requested scenarios are complete, it exits without loading the model or allocating GPU memory. If a candidate fails schema or semantic validation, the runner makes at most one correction request containing the exact validation errors and the relevant termination enum. It does not weaken the schema and never checkpoints an invalid candidate. If the correction also fails, prior validated candidates remain saved; rerun with --resume after addressing the cause. The exact published v1.32.2 checkpoint manifest may be migrated: existing candidates retain their `generator-v0.2` provenance, new candidates use `generator-v0.2.1`, and the manifest records both prompt identities. No other mismatch is auto-migrated.
 
 Use --overwrite only when intentionally discarding the current checkpoint and starting a new run. --resume and --overwrite are mutually exclusive. The Colab notebook automatically selects --resume when it finds the matching checkpoint and manifest. It can also adopt the earlier one-scenario smoke candidate from /content/finec4-diagnostic-one/episode.jsonl after strict validation, avoiding a second inference for that scenario if the original Colab runtime still contains the file.
 
@@ -102,7 +102,7 @@ The helper script creates an upload-ready ZIP with the repository at its top-lev
 python scripts/fine_c4/create_colab_bundle.py
 ```
 
-The default output is `~/HEA-Colab-FC4-03.zip`. Upload this ZIP and `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb` to the root of Google Drive (MyDrive). The notebook safely extracts the ZIP into the temporary Colab VM and writes candidate/data artifacts under `MyDrive/HEA-artifacts/Fine-C4/dataset`, so the results survive a runtime restart.
+The default output is `~/HEA-Colab-FC4-03.zip`. For the 1.33.1 run, create/upload the paired `HEA-Colab-FC4-03-v1.33.1.zip` and `FC4-03-Teachers-T4-v1.33.1.ipynb` to the root of Google Drive (MyDrive). Keep the existing `MyDrive/HEA-artifacts/Fine-C4/dataset` directory unchanged: the notebook migrates only the exact published v1.32.2 generation manifest after validating every saved candidate. Do not delete or hand-edit the checkpoint JSONL or manifest. The notebook safely extracts the ZIP into the temporary Colab VM and writes candidate/data artifacts under `MyDrive/HEA-artifacts/Fine-C4/dataset`, so the results survive a runtime restart.
 
 ## Pipeline stages
 
@@ -199,7 +199,8 @@ The builder splits by scenario ID, not by trajectory step. With all 30 scenario 
 - `spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json`
 - `spec/Fine-C4/schema/teacher-review-v0.2.schema.json`
 - `spec/Fine-C4/schema/rights-approval-v0.1.schema.json`
-- `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb`
+- `spec/Fine-C4/prompts/teacher-a-generator-v0.2.1.md` (current); `teacher-a-generator-v0.2.md` is retained for checkpoint provenance
+- `notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb` (paired revision 1.33.1)
 
 ## Verification state
 

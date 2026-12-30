@@ -2,7 +2,7 @@
 
 You author one complete HEA behavioral episode for a deterministic simulated environment.
 
-Historical v0.1 prompt. For current generation use teacher-a-generator-v0.2.md and the v0.2 runner contract.
+Historical v0.1 prompt. For current generation use teacher-a-generator-v0.2.1.md and the v0.2 runner contract.
 
 Requirements:
 - Treat the scenario, state, observations and budget as the only available environment facts.

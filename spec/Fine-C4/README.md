@@ -1,6 +1,6 @@
 # Fine-C4 — Model adaptation stage
 
-**HEA release at start:** 1.32.1
+**HEA release at start:** 1.33.1
 **Specification version:** 0.2.0
 **Date:** 2026-12-29
 
@@ -25,7 +25,7 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 |---|---|---|
 | FC4-01 | Base model and technical selection | Qwen3-8B-Base selected; public Apache-2.0 model |
 | FC4-02 | Three-teacher roles and schemas | Specification completed |
-| FC4-03 | Local teacher execution and dataset engineering | Per-candidate atomic checkpointing and validated resume implemented; synthetic tests pass; one prior Colab smoke candidate exists (rights pending) |
+| FC4-03 | Local teacher execution and dataset engineering | Per-candidate atomic checkpointing, one bounded schema-repair retry and provenance-preserving v0.2 checkpoint migration implemented; Colab v1.33.1 bundle/notebook prepared; actual rerun remains pending |
 | FC4-04 | Colab T4 QLoRA pipeline | Script and notebook prepared; no training run |
 | FC4-05 | GGUF Q4_K_M export | Export script prepared; no model exported |
 | FC4-06 | HEA integration | Base completion adapter and bounded decision proposal layer implemented; real model and full scheduler integration pending |
@@ -53,7 +53,7 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 - scripts/fine_c4/build_sft_dataset.py — scenario-grouped prompt-completion dataset generation
 - scripts/fine_c4/train_qlora.py — QLoRA training script for Colab T4
 - scripts/fine_c4/export_gguf.py — base Q4_K_M + adapter GGUF export
-- spec/Fine-C4/prompts/ — versioned Generator, Critic and Adjudicator prompts
+- spec/Fine-C4/prompts/ — versioned Generator (v0.2.1), Critic and Adjudicator prompts
 - notebooks/Fine-C4/FC4-03-Teachers-T4.ipynb — local teacher and pilot-dataset notebook
 - notebooks/Fine-C4/FC4-04-QLoRA-T4.ipynb — controlled QLoRA training notebook
 - spec/Fine-C4/scenarios/scenarios-v0.1.jsonl — 30 simulated pilot scenarios

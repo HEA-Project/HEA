@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 from pathlib import Path
 import subprocess
@@ -217,6 +218,159 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertEqual(result, 0)
             model_class.assert_not_called()
             self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
+
+    def test_generator_prompt_separates_termination_reason_from_step_reason_codes(self):
+        prompt = run_teachers.load_prompt(run_teachers.TEACHERS["generator"])
+        self.assertIn("Top-level termination reason", prompt)
+        self.assertIn("Per-step decision reason codes", prompt)
+        self.assertIn("`goal_progress` is valid only", prompt)
+        self.assertIn("It is NOT a per-step decision code", prompt)
+
+    def test_invalid_termination_enum_gets_one_targeted_repair(self):
+        scenarios = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
+        scenario = scenarios[0]
+        _candidate, model_info, valid_output = self.make_generated_candidate(scenario)
+        invalid_output = copy.deepcopy(valid_output)
+        invalid_output["termination"]["reason"] = "goal_progress"
+
+        class FakeTeacher:
+            def __init__(self):
+                self.outputs = [invalid_output, valid_output]
+                self.prompts = []
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                return self.outputs.pop(0), "synthetic-json"
+
+        model = FakeTeacher()
+        episode, parsed = run_teachers.generate_validated_candidate(
+            model,
+            "BASE PROMPT",
+            scenario,
+            run_teachers.TEACHERS["generator"],
+            model_info,
+            self.episode_schema,
+        )
+        self.assertEqual(len(model.prompts), 2)
+        self.assertIn("termination.reason must be exactly one of", model.prompts[1])
+        self.assertIn("goal_progress", model.prompts[1])
+        self.assertNotEqual(episode["termination"]["reason"], "goal_progress")
+        self.assertEqual(parsed, valid_output)
+        run_teachers.validate_candidate(episode, self.episode_schema)
+
+    def test_candidate_repair_is_bounded_to_one_attempt(self):
+        scenarios = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
+        scenario = scenarios[0]
+        _candidate, model_info, valid_output = self.make_generated_candidate(scenario)
+        invalid_output = copy.deepcopy(valid_output)
+        invalid_output["termination"]["reason"] = "goal_progress"
+
+        class FakeTeacher:
+            def __init__(self):
+                self.calls = 0
+            def generate(self, prompt, max_new_tokens):
+                self.calls += 1
+                return invalid_output, "synthetic-invalid-json"
+
+        model = FakeTeacher()
+        with self.assertRaisesRegex(ValueError, "remained invalid after 1 repair attempt"):
+            run_teachers.generate_validated_candidate(
+                model, "BASE PROMPT", scenario, run_teachers.TEACHERS["generator"],
+                model_info, self.episode_schema,
+            )
+        self.assertEqual(model.calls, 2)
+
+    def test_legacy_v0_2_checkpoint_manifest_is_recognized_only_when_exact(self):
+        teacher = run_teachers.TEACHERS["generator"]
+        model_info = {
+            "model_name": teacher["model_id"],
+            "model_revision": "a" * 40,
+            "license_id": "apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        args = argparse.Namespace(scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
+        expected = run_teachers.build_generation_manifest(
+            args, teacher, model_info, run_teachers.load_prompt(teacher)
+        )
+        legacy = dict(expected)
+        legacy.update({
+            "prompt_version": run_teachers.LEGACY_GENERATOR_PROMPT_VERSION,
+            "prompt_sha256": run_teachers.LEGACY_GENERATOR_PROMPT_SHA256,
+            "runner_sha256": run_teachers.LEGACY_GENERATOR_RUNNER_SHA256,
+        })
+        descriptor = run_teachers.compatible_legacy_prompt_descriptor(legacy, expected)
+        self.assertIsNotNone(descriptor)
+        self.assertEqual(descriptor["prompt_version"], "generator-v0.2")
+        changed = dict(legacy)
+        changed["scenario_catalog_sha256"] = "0" * 64
+        self.assertIsNone(run_teachers.compatible_legacy_prompt_descriptor(changed, expected))
+
+    def test_prompt_history_accepts_only_exact_legacy_descriptor(self):
+        descriptor = dict(run_teachers.LEGACY_GENERATOR_PROMPT_DESCRIPTOR)
+        accepted = run_teachers.validate_compatible_prompt_history([descriptor])
+        self.assertEqual(accepted, {"generator-v0.2"})
+        altered = dict(descriptor)
+        altered["prompt_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "unknown or modified"):
+            run_teachers.validate_compatible_prompt_history([altered])
+
+    def test_resume_migrates_legacy_checkpoint_and_preserves_candidate_provenance(self):
+        scenarios = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")
+        first, second = scenarios[:2]
+        candidate, model_info, generated = self.make_generated_candidate(first)
+        legacy_teacher = {**run_teachers.TEACHERS["generator"], "prompt_version": run_teachers.LEGACY_GENERATOR_PROMPT_VERSION}
+        generated_payload = {
+            "trajectory": candidate["trajectory"],
+            "termination": candidate["termination"],
+            "evaluation": candidate["evaluation"],
+        }
+        candidate["provenance"]["teacher_runs"] = [
+            run_teachers.build_provenance(legacy_teacher, model_info, generated_payload)
+        ]
+
+        class FakeTeacher:
+            instances = 0
+            def __init__(self, repo_id, revision, token):
+                type(self).instances += 1
+            def generate(self, user_prompt, max_new_tokens):
+                return generated, "synthetic-json"
+            def close(self):
+                return None
+
+        with tempfile.TemporaryDirectory(prefix="hea-fc4-legacy-migration-") as temporary:
+            output = Path(temporary) / "episodes.generated.jsonl"
+            manifest_path = run_teachers.generation_manifest_path(output)
+            args = argparse.Namespace(
+                scenarios=ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl",
+                episodes_output=output, limit=2, resume=True, overwrite=False,
+            )
+            expected = run_teachers.build_generation_manifest(
+                args, run_teachers.TEACHERS["generator"], model_info,
+                run_teachers.load_prompt(run_teachers.TEACHERS["generator"]),
+            )
+            legacy_manifest = dict(expected)
+            legacy_manifest.update({
+                "prompt_version": run_teachers.LEGACY_GENERATOR_PROMPT_VERSION,
+                "prompt_sha256": run_teachers.LEGACY_GENERATOR_PROMPT_SHA256,
+                "runner_sha256": run_teachers.LEGACY_GENERATOR_RUNNER_SHA256,
+            })
+            run_teachers.write_jsonl_atomic(output, [candidate])
+            run_teachers.write_json_atomic(manifest_path, legacy_manifest)
+            with (
+                mock.patch.object(run_teachers, "resolve_model", return_value=model_info),
+                mock.patch.object(run_teachers, "QuantizedTeacher", FakeTeacher),
+            ):
+                result = run_teachers.stage_generate(
+                    args, None, {"name": "synthetic-test", "total_vram_bytes": 0, "device_index": 0}
+                )
+            self.assertEqual(result, 0)
+            records = run_teachers.read_jsonl(output)
+            self.assertEqual(len(records), 2)
+            versions = [item["provenance"]["teacher_runs"][0]["prompt_version"] for item in records]
+            self.assertEqual(versions, ["generator-v0.2", "generator-v0.2.1"])
+            migrated = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(migrated["compatible_prior_prompts"][0]["prompt_version"], "generator-v0.2")
+            self.assertEqual(FakeTeacher.instances, 1)
 
     def test_resume_rejects_checkpoint_from_another_scenario_catalog(self):
         scenarios = run_teachers.read_jsonl(

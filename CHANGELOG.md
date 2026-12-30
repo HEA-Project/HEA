@@ -1,5 +1,12 @@
 # HEA change log
 
+## 1.33.1 — Fine-C4 Teacher A enum disambiguation and resumable repair
+- Split the top-level `termination.reason` enum from per-step `decision.reason_codes` in a versioned Teacher A prompt v0.2.1; `goal_progress` is explicitly prohibited as a termination reason.
+- Added one bounded candidate repair attempt when schema or semantic validation rejects a generated object; validation remains strict and invalid candidates are never checkpointed.
+- Added exact compatibility migration for the published FC4-03 v1.32.2 checkpoint manifest. Previously validated candidates keep their original `generator-v0.2` provenance while new candidates record `generator-v0.2.1`; unrelated manifest changes still fail closed.
+- Updated the paired Colab notebook and source bundle to v1.33.1 while preserving the existing Google Drive dataset path, so checkpointed work can resume without regenerating valid candidates.
+- Added synthetic tests for the enum collision, targeted repair, exact legacy manifest recognition and provenance-preserving checkpoint migration.
+
 ## 1.33.0 — EFES chat presentation integration and project consolidation
 - Added a deterministic, presentation-only EFES style adapter for chat; it changes detail, tone and structure only and explicitly cannot modify safety rules, permissions, authorization, tools or actions.
 - Connected the integrated runtime chat to a read-only provider of the current EFES affect vector. The adapter remains disabled by default and can be toggled with `--efes-style`, `/efes on` and `/efes off`.

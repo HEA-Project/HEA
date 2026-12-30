@@ -15,7 +15,7 @@ SKIP_DIRS = {
 SKIP_FILE_PATTERNS = (
     ".env", ".env.*", "*.gguf", "*.safetensors", "*.ckpt", "*.pt", "*.pth",
     "*.key", "*.pem", "*.p12", "*.pfx", "credentials.json", "token.json",
-    ".DS_Store", "FC4-03-Teachers-T4.ipynb",
+    ".DS_Store", "FC4-03-Teachers-T4.ipynb", "FC4-03-Teachers-T4-v*.ipynb",
 )
 
 

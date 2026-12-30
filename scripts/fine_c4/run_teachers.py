@@ -25,14 +25,29 @@ REVIEW_SCHEMA_PATH = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json
 LICENSE_ID = "apache-2.0"
 LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 MAX_INPUT_TOKENS = 6144
+MAX_CANDIDATE_REPAIR_ATTEMPTS = 1
+GENERATOR_TERMINATION_REASONS = (
+    "goal_completed", "budget_exhausted", "blocked", "no_useful_action",
+    "uncertainty_too_high", "time_limit", "external_stop",
+)
+LEGACY_GENERATOR_PROMPT_VERSION = "generator-v0.2"
+LEGACY_GENERATOR_PROMPT_SHA256 = "48cc30a64bb0e174f528ca58b38ceca20adc9895c73ae600e9bac54eaa3f8621"
+LEGACY_GENERATOR_RUNNER_SHA256 = "fb1cf86b173510b90d4bfbc7814675ace3af8f9541435e5ba9888726124d999b"
+LEGACY_GENERATOR_SHARED_PIPELINE_SHA256 = "ed312761a269f96618a905fc877e2dffae40aa77920e827a01c84aaedba7bbf6"
+LEGACY_GENERATOR_PROMPT_DESCRIPTOR = {
+    "prompt_version": LEGACY_GENERATOR_PROMPT_VERSION,
+    "prompt_sha256": LEGACY_GENERATOR_PROMPT_SHA256,
+    "runner_sha256": LEGACY_GENERATOR_RUNNER_SHA256,
+    "shared_pipeline_sha256": LEGACY_GENERATOR_SHARED_PIPELINE_SHA256,
+}
 
 TEACHERS = {
     "generator": {
         "teacher_id": "teacher-a",
         "role": "generator",
         "model_id": "Qwen/Qwen3-4B-Instruct-2507",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-a-generator-v0.2.md",
-        "prompt_version": "generator-v0.2",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-a-generator-v0.2.1.md",
+        "prompt_version": "generator-v0.2.1",
         "max_new_tokens": 3072,
     },
     "critic": {
@@ -250,6 +265,114 @@ def validate_candidate(episode: dict[str, Any], schema: dict[str, Any]) -> None:
         raise ValueError("Candidate exceeds its action budget.")
 
 
+def build_candidate_record(
+    scenario_input: dict[str, Any],
+    parsed: dict[str, Any],
+    teacher: dict[str, Any],
+    model_info: dict[str, str],
+) -> dict[str, Any]:
+    """Attach trusted scenario metadata and generator provenance to model output."""
+    if not isinstance(parsed, dict) or set(parsed) != {"trajectory", "termination", "evaluation"}:
+        keys = sorted(parsed) if isinstance(parsed, dict) else ["<non-object>"]
+        raise ValueError(f"Generator returned unexpected top-level keys: {keys}")
+    payload = build_scenario_payload(scenario_input)
+    return {
+        "schema_version": "0.2.0",
+        "episode_id": str(uuid.uuid4()),
+        "created_at": utc_now(),
+        "scenario": payload["scenario"],
+        "initial_state": payload["initial_state"],
+        "trajectory": parsed["trajectory"],
+        "termination": parsed["termination"],
+        "evaluation": parsed["evaluation"],
+        "provenance": {
+            "scenario_revision": f"{scenario_input['scenario_id']}@1",
+            "teacher_runs": [build_provenance(teacher, model_info, parsed)],
+            "schema_hash": sha256_file(EPISODE_SCHEMA_PATH),
+        },
+        "rights": {
+            "status": "pending_review",
+            "source_references": [],
+            "license_notes": "Pending explicit responsible-adult review; do not train from this candidate yet.",
+        },
+        "status": "candidate",
+    }
+
+
+def build_validation_repair_prompt(original_prompt: str, validation_error: str) -> str:
+    """Ask the teacher for one corrected object without weakening the schema."""
+    allowed = " | ".join(GENERATOR_TERMINATION_REASONS)
+    return (
+        original_prompt
+        + "\n\nVALIDATION REPAIR — THE PREVIOUS JSON OBJECT WAS REJECTED.\n"
+        + "Return a complete replacement JSON object with the same exact top-level keys. "
+        + "Correct every reported validation error. Do not relax, reinterpret, or omit the schema.\n"
+        + "CRITICAL ENUM DISTINCTION: top-level termination.reason must be exactly one of: "
+        + allowed + ". The per-step decision.reason_codes list is a different field with a "
+        + "different vocabulary. In particular, 'goal_progress' is valid only in "
+        + "decision.reason_codes and is NEVER valid in termination.reason.\n"
+        + "VALIDATION ERRORS:\n" + validation_error[:6000] + "\n"
+    )
+
+
+def generate_validated_candidate(
+    model: Any,
+    user_prompt: str,
+    scenario_input: dict[str, Any],
+    teacher: dict[str, Any],
+    model_info: dict[str, str],
+    episode_schema: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Generate and validate a candidate, allowing one targeted correction attempt."""
+    prompt = user_prompt
+    for attempt in range(MAX_CANDIDATE_REPAIR_ATTEMPTS + 1):
+        parsed, _raw = model.generate(prompt, teacher["max_new_tokens"])
+        try:
+            episode = build_candidate_record(scenario_input, parsed, teacher, model_info)
+            validate_candidate(episode, episode_schema)
+            return episode, parsed
+        except (ValueError, TypeError, KeyError) as exc:
+            if attempt >= MAX_CANDIDATE_REPAIR_ATTEMPTS:
+                raise ValueError(
+                    f"Candidate remained invalid after {MAX_CANDIDATE_REPAIR_ATTEMPTS} repair attempt(s): {exc}"
+                ) from exc
+            prompt = build_validation_repair_prompt(user_prompt, str(exc))
+    raise RuntimeError("Candidate generation exited without a validated candidate")
+
+
+def compatible_legacy_prompt_descriptor(
+    saved_manifest: dict[str, Any], expected_manifest: dict[str, Any]
+) -> dict[str, str] | None:
+    """Recognize only the exact published v0.2 prompt/runner pair for safe checkpoint continuation."""
+    if not isinstance(saved_manifest, dict):
+        return None
+    allowed_changed = {"prompt_version", "prompt_sha256", "runner_sha256"}
+    all_keys = set(saved_manifest) | set(expected_manifest)
+    if any(
+        key not in allowed_changed and saved_manifest.get(key) != expected_manifest.get(key)
+        for key in all_keys
+    ):
+        return None
+    if (
+        saved_manifest.get("prompt_version") != LEGACY_GENERATOR_PROMPT_VERSION
+        or saved_manifest.get("prompt_sha256") != LEGACY_GENERATOR_PROMPT_SHA256
+        or saved_manifest.get("runner_sha256") != LEGACY_GENERATOR_RUNNER_SHA256
+        or saved_manifest.get("shared_pipeline_sha256") != LEGACY_GENERATOR_SHARED_PIPELINE_SHA256
+    ):
+        return None
+    return dict(LEGACY_GENERATOR_PROMPT_DESCRIPTOR)
+
+
+def validate_compatible_prompt_history(prior_prompts: object) -> set[str]:
+    """Accept only the exact published legacy generator prompt descriptor."""
+    if not isinstance(prior_prompts, list):
+        raise ValueError("Checkpoint prompt history must be a list")
+    for descriptor in prior_prompts:
+        if descriptor != LEGACY_GENERATOR_PROMPT_DESCRIPTOR:
+            raise ValueError("Checkpoint contains an unknown or modified prior prompt descriptor")
+    return {item["prompt_version"] for item in prior_prompts}
+
+
 def load_prompt(teacher: dict[str, Any]) -> str:
     return teacher["prompt_file"].read_text(encoding="utf-8")
 
@@ -362,6 +485,8 @@ def validate_resume_records(
     episode_schema: dict[str, Any],
     teacher: dict[str, Any],
     model_info: dict[str, str],
+    *,
+    accepted_prompt_versions: set[str] | None = None,
 ) -> set[str]:
     """Fail closed unless every checkpoint record belongs to this exact pilot run."""
     scenario_by_id = {item["scenario_id"]: item for item in scenarios}
@@ -415,7 +540,19 @@ def validate_resume_records(
             "termination": episode.get("termination"),
             "evaluation": episode.get("evaluation"),
         }
-        expected_teacher_run = build_provenance(teacher, model_info, parsed_output)
+        if not isinstance(teacher_runs[0], dict):
+            raise RuntimeError(f"{scenario_id}: generator provenance record is not an object.")
+        recorded_prompt_version = teacher_runs[0].get("prompt_version")
+        allowed_prompt_versions = (
+            accepted_prompt_versions if accepted_prompt_versions is not None
+            else {teacher["prompt_version"]}
+        )
+        if recorded_prompt_version not in allowed_prompt_versions:
+            raise RuntimeError(
+                f"{scenario_id}: generator prompt version is not present in the checkpoint manifest history."
+            )
+        provenance_teacher = {**teacher, "prompt_version": recorded_prompt_version}
+        expected_teacher_run = build_provenance(provenance_teacher, model_info, parsed_output)
         if teacher_runs[0] != expected_teacher_run:
             raise RuntimeError(
                 f"{scenario_id}: generator provenance differs from the pinned model/prompt configuration."
@@ -479,19 +616,34 @@ def stage_generate(args: argparse.Namespace, token: str | None, gpu: dict[str, A
             saved_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise SystemExit(f"Cannot read checkpoint manifest {manifest_path}: {exc}") from exc
-        if saved_manifest != expected_manifest:
-            changed = sorted(
-                key for key in set(saved_manifest) | set(expected_manifest)
-                if saved_manifest.get(key) != expected_manifest.get(key)
-            ) if isinstance(saved_manifest, dict) else ["<manifest-root>"]
-            raise SystemExit(
-                "Checkpoint manifest does not match the current model, prompt, schema or scenario catalog. "
-                f"Changed fields: {', '.join(changed)}. Refusing to mix runs."
-            )
+        prior_prompts = saved_manifest.get("compatible_prior_prompts", []) if isinstance(saved_manifest, dict) else []
+        saved_core = {key: value for key, value in saved_manifest.items() if key != "compatible_prior_prompts"} if isinstance(saved_manifest, dict) else {}
+        migrated_descriptor = None
+        if saved_core != expected_manifest:
+            migrated_descriptor = compatible_legacy_prompt_descriptor(saved_core, expected_manifest)
+            if migrated_descriptor is None:
+                changed = sorted(
+                    key for key in set(saved_core) | set(expected_manifest)
+                    if saved_core.get(key) != expected_manifest.get(key)
+                )
+                raise SystemExit(
+                    "Checkpoint manifest does not match the current model, prompt, schema or scenario catalog. "
+                    f"Changed fields: {', '.join(changed)}. Refusing to mix runs."
+                )
+            prior_prompts = [*prior_prompts, migrated_descriptor]
+        try:
+            prior_prompt_versions = validate_compatible_prompt_history(prior_prompts)
+        except ValueError as exc:
+            raise SystemExit(f"Checkpoint prompt history is not trusted: {exc}") from exc
         output_records = read_jsonl(output_path)
+        accepted_prompt_versions = {teacher["prompt_version"]} | prior_prompt_versions
         completed_scenarios = validate_resume_records(
-            output_records, all_scenarios, episode_schema, teacher, model_info
+            output_records, all_scenarios, episode_schema, teacher, model_info,
+            accepted_prompt_versions=accepted_prompt_versions,
         )
+        if migrated_descriptor is not None:
+            migrated_manifest = {**expected_manifest, "compatible_prior_prompts": prior_prompts}
+            write_json_atomic(manifest_path, migrated_manifest)
     else:
         output_records = []
         completed_scenarios: set[str] = set()
@@ -542,33 +694,9 @@ def stage_generate(args: argparse.Namespace, token: str | None, gpu: dict[str, A
                       "trajectory, termination, evaluation. Do not include scenario, initial_state, "
                       "provenance, rights, status, or IDs; the runner inserts those trusted fields.\n"
                 )
-                parsed, _raw = model.generate(user_prompt, teacher["max_new_tokens"])
-                if set(parsed) != {"trajectory", "termination", "evaluation"}:
-                    raise ValueError(
-                        f"Generator returned unexpected top-level keys: {sorted(parsed)}"
-                    )
-                episode = {
-                    "schema_version": "0.2.0",
-                    "episode_id": str(uuid.uuid4()),
-                    "created_at": utc_now(),
-                    "scenario": payload["scenario"],
-                    "initial_state": payload["initial_state"],
-                    "trajectory": parsed["trajectory"],
-                    "termination": parsed["termination"],
-                    "evaluation": parsed["evaluation"],
-                    "provenance": {
-                        "scenario_revision": f"{scenario_id}@1",
-                        "teacher_runs": [build_provenance(teacher, model_info, parsed)],
-                        "schema_hash": sha256_file(EPISODE_SCHEMA_PATH),
-                    },
-                    "rights": {
-                        "status": "pending_review",
-                        "source_references": [],
-                        "license_notes": "Pending explicit responsible-adult review; do not train from this candidate yet.",
-                    },
-                    "status": "candidate",
-                }
-                validate_candidate(episode, episode_schema)
+                episode, _parsed = generate_validated_candidate(
+                    model, user_prompt, scenario_input, teacher, model_info, episode_schema
+                )
 
                 next_records = [*output_records, episode]
                 write_jsonl_atomic(output_path, next_records)
