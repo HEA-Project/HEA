@@ -36,6 +36,7 @@ from hea.efes.core.profiles import ProfileDefinition, ProfileMatch
 from hea.efes.core.appraisal_extended import extended_appraisal_schema
 
 from .lm import LorkspaceModule, WorkspaceFrame
+from .lrmm import CursorFramePosition, CursorOutsideAssignedAreaError, LRMM
 
 
 BRIDGE_ID = "desktop.efes_bridge"
@@ -371,10 +372,20 @@ class WorkspacePerceptionResult:
     observation: WorkspacePerceptualObservation
     hypotheses: tuple[WorkspaceEventHypothesis, ...]
     vision_processing_seconds: float
+    cursor_position: CursorFramePosition | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.observation, WorkspacePerceptualObservation):
             raise TypeError("observation must be WorkspacePerceptualObservation")
+        if self.cursor_position is not None:
+            if not isinstance(self.cursor_position, CursorFramePosition):
+                raise TypeError("cursor_position must be a CursorFramePosition or None")
+            if (
+                self.cursor_position.frame_id != self.observation.frame_id
+                or self.cursor_position.workspace_id != self.observation.workspace_id
+                or self.cursor_position.area_id != self.observation.area_id
+            ):
+                raise WorkspacePerceptionFormatError("cursor position must reference the observation frame")
         hypotheses = tuple(self.hypotheses)
         if any(not isinstance(item, WorkspaceEventHypothesis) for item in hypotheses):
             raise TypeError("hypotheses must contain WorkspaceEventHypothesis values")
@@ -438,12 +449,18 @@ class WorkspacePerceptionBridge:
         profiles: tuple[ProfileDefinition, ...] | list[ProfileDefinition] | None = None,
         episode_manager: EpisodeManager | None = None,
         allow_custom_backend: bool = False,
+        cursor_module: LRMM | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not isinstance(lm, LorkspaceModule):
             raise TypeError("lm must be a LorkspaceModule")
         if not isinstance(vision_service, VisionService):
             raise TypeError("vision_service must be a VisionService")
+        if cursor_module is not None:
+            if not isinstance(cursor_module, LRMM):
+                raise TypeError("cursor_module must be an LRMM or None")
+            if cursor_module.lm is not lm:
+                raise WorkspacePerceptionConfigurationError("cursor_module must reference lm")
         if not isinstance(allow_custom_backend, bool):
             raise WorkspacePerceptionConfigurationError("allow_custom_backend must be boolean")
         if (
@@ -499,6 +516,7 @@ class WorkspacePerceptionBridge:
 
         event_types = tuple(sorted({rule.event_type for rule in rules.values()}))
         self.lm = lm
+        self.cursor_module = cursor_module
         self.vision_service = vision_service
         self.appraisal_schema = schema
         self._rules = MappingProxyType(rules)
@@ -516,13 +534,36 @@ class WorkspacePerceptionBridge:
     def signal_rules(self) -> tuple[WorkspaceSignalRule, ...]:
         return tuple(self._rules[kind] for kind in WorkspaceVisualSignalKind)
 
-    async def capture_and_evaluate(self, area_id: str) -> WorkspacePerceptionResult:
+    async def capture_and_evaluate(
+        self, area_id: str, *, include_cursor: bool = False
+    ) -> WorkspacePerceptionResult:
         """Capture one assigned area and pass it through VisionService and EFES."""
         if not isinstance(area_id, str) or not _SAFE_ID.fullmatch(area_id):
             raise WorkspacePerceptionConfigurationError("area_id must be a safe identifier")
+        if not isinstance(include_cursor, bool):
+            raise TypeError("include_cursor must be a boolean")
+        if include_cursor and self.cursor_module is None:
+            raise WorkspacePerceptionConfigurationError("include_cursor requires a cursor_module")
         frame = await asyncio.to_thread(self.lm.capture, area_id)
         if not isinstance(frame, WorkspaceFrame):
             raise WorkspacePerceptionError("LM returned an invalid WorkspaceFrame")
+        cursor_position = None
+        if include_cursor:
+            assert self.cursor_module is not None
+            try:
+                sample = await asyncio.to_thread(self.cursor_module.observe)
+            except CursorOutsideAssignedAreaError:
+                sample = None
+            if sample is not None and sample.area_id == frame.area_id:
+                area = self.lm.config.area(frame.area_id)
+                x = (sample.x - area.rect.x) / area.rect.width
+                y = (sample.y - area.rect.y) / area.rect.height
+                masked = any(
+                    mask.x <= x < mask.x + mask.width and mask.y <= y < mask.y + mask.height
+                    for mask in area.privacy_masks
+                )
+                if not masked:
+                    cursor_position = self.cursor_module.map_to_frame(frame, sample)
         vision_result = await self.vision_service.analyze_bytes(
             frame.image_bytes,
             self.DEFAULT_PROMPT,
@@ -609,6 +650,7 @@ class WorkspacePerceptionBridge:
             observation=observation,
             hypotheses=tuple(hypotheses),
             vision_processing_seconds=vision_processing_seconds,
+            cursor_position=cursor_position,
         )
 
     @classmethod

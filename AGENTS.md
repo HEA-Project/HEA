@@ -31,6 +31,8 @@ Use Python's built-in `unittest` framework. Name test files `test_*.py` and test
 
 ## Commit & Pull Request Guidelines
 
+User preference: "Cada que acabes de escribir código haz push y sube la rama master a GitHub (\"git push origin master\")"
+
 Recent history includes both Conventional Commit prefixes (`feat:`, `fix:`) and concise imperative summaries. Use a short, specific imperative subject; a prefix is appropriate when it clarifies the change. Pull requests should explain the behavior and motivation, note relevant tests and any environment limits, link related issues when available, and include documentation updates for changed user-facing behavior or subsystem maturity.
 
 ## Security & Configuration

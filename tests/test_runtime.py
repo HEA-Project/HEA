@@ -460,5 +460,111 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.stop()
 
 
+class RuntimeDesktopTests(unittest.IsolatedAsyncioTestCase):
+    def make_modules(self):
+        from hea.desktop import (
+            CursorConfig, LorkspaceModule, LRMM, WorkspaceArea,
+            WorkspaceConfig, WorkspaceRect,
+        )
+
+        class CaptureBackend:
+            def capture(self, rect):
+                return b"unused"
+
+        class CursorBackend:
+            def get_position(self):
+                return 1, 1
+
+            def move_to(self, x, y):
+                pass
+
+        lm = LorkspaceModule(
+            WorkspaceConfig("test", (WorkspaceArea("main", WorkspaceRect(0, 0, 20, 20)),)),
+            CaptureBackend(),
+        )
+        return lm, LRMM(lm, CursorBackend(), CursorConfig())
+
+    async def test_desktop_modules_follow_runtime_lifecycle(self):
+        lm, cursor = self.make_modules()
+        runtime = HEARuntime(config_without_audit(), workspace_module=lm, cursor_module=cursor)
+        self.assertTrue(runtime.features.lm)
+        self.assertTrue(runtime.features.lrmm)
+        await runtime.start()
+        try:
+            self.assertTrue(lm.running)
+            self.assertTrue(cursor.running)
+            self.assertIn("desktop.lm", runtime.health()["modules"])
+            self.assertIn("desktop.lrmm", runtime.health()["modules"])
+        finally:
+            await runtime.stop()
+        self.assertFalse(lm.running)
+        self.assertFalse(cursor.running)
+
+    async def test_desktop_modules_must_be_paired(self):
+        lm, cursor = self.make_modules()
+        other_lm, _ = self.make_modules()
+        with self.assertRaises(ValueError):
+            HEARuntime(config_without_audit(), workspace_module=lm)
+        with self.assertRaises(ValueError):
+            HEARuntime(config_without_audit(), workspace_module=other_lm, cursor_module=cursor)
+
+    async def test_workspace_perception_uses_shared_vision_and_cursor(self):
+        from io import BytesIO
+        from PIL import Image
+        from unittest.mock import patch
+
+        lm, cursor = self.make_modules()
+        lm.config = replace(lm.config, enabled=True, minimum_capture_interval_seconds=0)
+        cursor.config = replace(cursor.config, enabled=True)
+        image = BytesIO()
+        Image.new("RGB", (20, 20), "blue").save(image, format="PNG")
+
+        class Capture:
+            def capture(self, rect):
+                return image.getvalue()
+
+        class Vision:
+            async def analyze(self, image, prompt):
+                return VisionResult(
+                    text='{"schema":"hea.workspace-observation.v1","signals":[]}',
+                    model="fake-vision", input_bytes=image.original_bytes,
+                    width=image.width, height=image.height, processing_seconds=0.01,
+                )
+
+        lm.backend = Capture()
+        runtime = HEARuntime(
+            config_without_audit(), workspace_module=lm, cursor_module=cursor,
+            vision_backend=Vision(), workspace_perception=True,
+            workspace_allow_custom_vision=True,
+        )
+        self.assertIs(runtime.workspace_perception_bridge.vision_service, runtime.vision_service)
+        with self.assertRaises(RuntimeErrorHEA):
+            await runtime.evaluate_workspace("main")
+        await runtime.start()
+        try:
+            async def run_inline(function, *args, **kwargs):
+                return function(*args, **kwargs)
+
+            with patch("hea.desktop.efes_bridge.asyncio.to_thread", run_inline):
+                result = await runtime.evaluate_workspace("main", include_cursor=True)
+                self.assertEqual(result.cursor_position.frame_id, result.observation.frame_id)
+                self.assertEqual(result.hypotheses, ())
+                plain = await runtime.evaluate_workspace("main")
+                self.assertIsNone(plain.cursor_position)
+                with patch.object(cursor.backend, "get_position", return_value=(100, 100)):
+                    outside = await runtime.evaluate_workspace("main", include_cursor=True)
+                self.assertIsNone(outside.cursor_position)
+        finally:
+            await runtime.stop()
+
+    async def test_workspace_perception_requires_vision(self):
+        lm, cursor = self.make_modules()
+        with self.assertRaises(ValueError):
+            HEARuntime(
+                config_without_audit(), workspace_module=lm, cursor_module=cursor,
+                workspace_perception=True,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

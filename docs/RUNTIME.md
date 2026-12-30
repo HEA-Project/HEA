@@ -101,3 +101,53 @@ Inject an `STTBackend` and/or `TTSBackend` when constructing the runtime. `trans
 ## VAD and turn control (v1.2.0)
 
 Inject an optional `VADBackend` such as `SileroVADBackend` to enable `detect_speech(path)`. The adapter accepts caller-supplied mono 16-bit PCM WAV at 8 or 16 kHz and emits metadata-only results. It never opens a microphone. `transition_turn(target, reason)` delegates to a deterministic state machine; `output_cancel_required` signals that the host application's own audio player must stop after a barge-in. HEA includes no audio player, live microphone capture or automatic VAD-to-turn policy. See `docs/VAD.md` and `docs/TURN-CONTROL.md`.
+
+## Desktop modules
+
+Pass a paired Lorkspace Module and Lursor MiniModule when constructing
+`HEARuntime`:
+
+    cursor = LRMM(lm, cursor_backend, CursorConfig(enabled=True))
+    runtime = HEARuntime(config, workspace_module=lm, cursor_module=cursor)
+    await runtime.start()
+    try:
+        frame = runtime.workspace_module.capture("main")
+        annotated = runtime.cursor_module.annotate_frame(frame)
+    finally:
+        await runtime.stop()
+
+Construct `lm` with the intended workspace areas and capture backend first.
+The area name must exist in its configuration. Both modules are optional and
+are registered together. The runtime starts LM before LRMM and stops them in
+reverse order. Feature flags `lm` and `lrmm` report their presence. No capture
+or cursor polling starts automatically. See [LM](LM.md) and [LRMM](LRMM.md).
+
+### Workspace perception
+
+Enable the existing workspace perception bridge with the paired desktop modules
+and a vision backend:
+
+    runtime = HEARuntime(
+        config,
+        workspace_module=lm,
+        cursor_module=cursor,
+        vision_backend=vision_backend,
+        workspace_perception=True,
+    )
+    await runtime.start()
+    try:
+        result = await runtime.evaluate_workspace("main", include_cursor=True)
+        for hypothesis in result.hypotheses:
+            print(hypothesis.event.event_type, hypothesis.appraisal)
+        print(result.cursor_position)
+    finally:
+        await runtime.stop()
+
+The runtime shares its VisionService with the bridge. The cursor sample is
+optional and mapped to the same frame when it is in the assigned area.
+A pointer outside the area or in a masked region produces no cursor position.
+Cursor coordinates are not passed to the visual model or used to infer emotion.
+Configure task-specific mappings with `workspace_signal_rules`, and optional
+profiles and episodes with `workspace_profiles` and
+`workspace_episode_manager`. Custom vision backends require the explicit
+`workspace_allow_custom_vision=True` option. No background capture is started.

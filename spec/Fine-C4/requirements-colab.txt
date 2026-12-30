@@ -1,9 +1,13 @@
 # Colab supplies a CUDA-enabled PyTorch build; do not replace it with CPU-only wheels.
 # Transformers 4.x is used because the FC4 runner is validated against its current API.
 transformers>=4.51.3,<5
+# SentencePiece 0.2.3 requires Protobuf 7 generated code. Keep Colab compatible with Protobuf 6.
+sentencepiece==0.2.1
+protobuf>=5.29,<7
 peft>=0.14,<1
 accelerate>=1.2,<2
 bitsandbytes>=0.45,<1
 safetensors>=0.4,<1
 huggingface_hub>=0.34,<1
 jsonschema>=4.20,<5
+packaging>=23

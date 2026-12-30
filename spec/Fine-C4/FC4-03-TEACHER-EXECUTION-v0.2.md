@@ -205,3 +205,17 @@ The builder splits by scenario ID, not by trajectory step. With all 30 scenario 
 ## Verification state
 
 This implementation milestone is complete only when local tests pass. No teacher weights have been downloaded as part of authoring this pipeline, no inference has been run, no generated candidate exists, and no dataset has been rights-approved. Those are later execution milestones.
+
+For notebook revision 1.33.2, use the paired
+`HEA-Colab-FC4-03-v1.33.2.zip` and
+`FC4-03-Teachers-T4-v1.33.2.ipynb`. The bundle pins SentencePiece 0.2.1
+for compatibility with Protobuf 6. Start a fresh Colab runtime and retain
+the existing `MyDrive/HEA-artifacts/Fine-C4/dataset` directory.
+
+For notebook 1.33.3, upload `HEA-Colab-FC4-03-v1.33.3.zip` to MyDrive and open
+`FC4-03-Teachers-T4-v1.33.3.ipynb`. The notebook reports global pip conflicts
+and checks the Fine-C4 dependency closure before continuing. Keep the existing
+dataset directory in Drive.
+
+Notebook 1.33.4 uses `HEA-Colab-FC4-03-v1.33.4.zip`. Unpaired smoke candidates
+are preserved and skipped. Existing full dataset checkpoints are unchanged.

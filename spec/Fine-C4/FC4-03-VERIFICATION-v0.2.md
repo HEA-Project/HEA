@@ -48,3 +48,32 @@ These remain runtime milestones, not implementation claims. The next live check 
 - Added exact migration support for the published v1.32.2 checkpoint manifest, preserving per-candidate `generator-v0.2` provenance while new candidates use `generator-v0.2.1`.
 - Synthetic regression coverage includes the reported `termination.reason = goal_progress` error and checkpoint continuation.
 - The fix has not yet been exercised against a live Colab T4 inference run; the updated v1.33.1 bundle and notebook must be run in Colab to verify model behavior.
+
+## FC4-03 notebook 1.33.2 — SentencePiece / Protobuf
+
+The Colab requirements pin SentencePiece 0.2.1 and constrain Protobuf to
+`>=5.29,<7`. SentencePiece 0.2.3 includes code generated with Protobuf 7.36.1,
+which cannot load with the reported runtime 6.33.6. The notebook checks the
+SentencePiece generated module in a fresh Python process after installation.
+
+Use `FC4-03-Teachers-T4-v1.33.2.ipynb` with
+`HEA-Colab-FC4-03-v1.33.2.zip`. Upload the ZIP to MyDrive and start a fresh
+Colab runtime. Existing dataset checkpoints remain in the same Drive location.
+A live Colab T4 run is still required to verify inference.
+
+## FC4-03 notebook 1.33.3 — Colab dependency checks
+
+The global `pip check` result is displayed in full. A separate check validates
+the installed dependency closure of the Fine-C4 requirements and PyTorch.
+Unrelated Colab package conflicts remain visible without stopping the notebook.
+Missing or incompatible Fine-C4 dependencies still stop execution.
+
+The exact global conflict from the reported Colab run was not provided.
+Live Colab verification remains pending.
+
+## FC4-03 notebook 1.33.4 — incomplete smoke checkpoints
+
+The notebook preserves smoke candidates without a matching manifest and searches
+for an older complete pair. If none exists, it runs a new smoke test with a
+unique filename. Full dataset checkpoints still require a matching manifest.
+The source bundle is unchanged from 1.33.3. Live Drive behavior remains unverified.

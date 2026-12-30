@@ -143,3 +143,12 @@ The public result contains no screenshot bytes, prompt or VLM prose. LM's normal
 ## 8. Verification
 
 Synthetic tests use an injected capture backend and a fake VisionBackend. They exercise one-shot capture, strict JSON validation, unsupported fields/kinds, duplicate keys, region bounds, privacy-mask lineage, unknown appraisal behavior, profile matching, episode creation and the absence of image/text data from public results. No real desktop was captured during verification.
+
+## Runtime integration
+
+`HEARuntime` can construct the bridge with `workspace_perception=True`,
+paired desktop modules and a vision backend. Call
+`await runtime.evaluate_workspace(area_id, include_cursor=True)` to request
+one capture and evaluation with an optional cursor position. The cursor is
+mapped separately and is excluded from the vision request. See
+[RUNTIME.md](RUNTIME.md) for the example.

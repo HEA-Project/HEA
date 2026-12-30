@@ -12,6 +12,12 @@ from hea.avatar import (AvatarBackend, AvatarRenderReceipt, AvatarService, Expre
 from hea.chat import ChatEngine, ChatReply, ChatSession, ChatSettings
 from hea.core import Event, EventBusError, EventContract, HEAConfig, Host, HostState, ModuleManifest
 from hea.core.logging import configure_logging
+from hea.desktop import (
+    LorkspaceModule, LRMM, WorkspacePerceptionBridge, WorkspacePerceptionResult,
+    WorkspaceSignalRule, register_desktop_modules,
+)
+from hea.efes.core.episode_manager import EpisodeManager
+from hea.efes.core.profiles import ProfileDefinition
 from hea.efes import (
     AffectEngine,
     AffectSnapshot,
@@ -79,6 +85,9 @@ class RuntimeFeatures:
     efes_state_persistence: bool
     efes_integration: bool
     efes_integration_persistence: bool
+    lm: bool = False
+    lrmm: bool = False
+    workspace_perception: bool = False
 
 
 class _ReadyModule:
@@ -136,9 +145,33 @@ class HEARuntime:
         efes_state_persistence: EFESStatePersistence | None = None,
         efes_integration: bool = False,
         efes_integration_persistence: EFESStatePersistence | None = None,
+        workspace_module: LorkspaceModule | None = None,
+        cursor_module: LRMM | None = None,
+        workspace_perception: bool = False,
+        workspace_signal_rules: tuple[WorkspaceSignalRule, ...] = (),
+        workspace_profiles: tuple[ProfileDefinition, ...] | None = None,
+        workspace_episode_manager: EpisodeManager | None = None,
+        workspace_allow_custom_vision: bool = False,
     ) -> None:
         if not isinstance(config, HEAConfig):
             raise TypeError("config must be an HEAConfig")
+        if workspace_module is not None and not isinstance(workspace_module, LorkspaceModule):
+            raise TypeError("workspace_module must be a LorkspaceModule or None")
+        if cursor_module is not None and not isinstance(cursor_module, LRMM):
+            raise TypeError("cursor_module must be an LRMM or None")
+        if (workspace_module is None) != (cursor_module is None):
+            raise ValueError("workspace_module and cursor_module must be supplied together")
+        if cursor_module is not None and cursor_module.lm is not workspace_module:
+            raise ValueError("cursor_module must reference workspace_module")
+        if not isinstance(workspace_perception, bool) or not isinstance(workspace_allow_custom_vision, bool):
+            raise TypeError("workspace perception switches must be booleans")
+        if workspace_perception and (workspace_module is None or vision_backend is None):
+            raise ValueError("workspace_perception requires desktop modules and vision_backend")
+        if not workspace_perception and (
+            workspace_signal_rules or workspace_profiles is not None
+            or workspace_episode_manager is not None or workspace_allow_custom_vision
+        ):
+            raise ValueError("workspace perception options require workspace_perception=True")
         if llm_backend is not None and not callable(getattr(llm_backend, "generate", None)):
             raise TypeError("llm_backend must implement async generate(request)")
         if memory is not None and not isinstance(memory, EncryptedMemoryStore):
@@ -195,6 +228,8 @@ class HEARuntime:
             raise ValueError("close_memory_on_stop=True requires a memory store")
 
         self.config = config
+        self.workspace_module = workspace_module
+        self.cursor_module = cursor_module
         self.logger = logger or configure_logging(config.logging.level, json_output=config.logging.json)
         self.memory = memory
         self.acp_engine = acp
@@ -209,6 +244,18 @@ class HEARuntime:
             VisionService(vision_backend, image_loader=PillowImageLoader(vision_image_config))
             if vision_backend is not None else None
         )
+        self.workspace_perception_bridge = None
+        if workspace_perception:
+            assert workspace_module is not None and self.vision_service is not None
+            self.workspace_perception_bridge = WorkspacePerceptionBridge(
+                workspace_module,
+                self.vision_service,
+                cursor_module=cursor_module,
+                signal_rules=workspace_signal_rules,
+                profiles=workspace_profiles,
+                episode_manager=workspace_episode_manager,
+                allow_custom_backend=workspace_allow_custom_vision,
+            )
         self._turn_controller = TurnController()
         self.speech_pipeline = (
             SpeechPipeline(self, speech_pipeline_config)
@@ -322,6 +369,9 @@ class HEARuntime:
             efes_state_persistence=self.efes_state_persistence is not None,
             efes_integration=self.efes_integration_enabled,
             efes_integration_persistence=self.efes_integration_persistence is not None,
+            lm=self.workspace_module is not None,
+            lrmm=self.cursor_module is not None,
+            workspace_perception=self.workspace_perception_bridge is not None,
         )
 
     def _register_contracts(self) -> None:
@@ -397,6 +447,8 @@ class HEARuntime:
         )
 
     def _register_services(self) -> None:
+        if self.workspace_module is not None and self.cursor_module is not None:
+            register_desktop_modules(self.host, self.workspace_module, self.cursor_module)
         if self.memory is not None:
             self._register_module("runtime.memory")
         if self.llm_service is not None:
@@ -753,6 +805,17 @@ class HEARuntime:
     @property
     def output_cancel_required(self) -> bool:
         return self._turn_controller.output_cancel_required
+
+    async def evaluate_workspace(
+        self, area_id: str, *, include_cursor: bool = False
+    ) -> WorkspacePerceptionResult:
+        """Evaluate one explicitly requested workspace frame through vision and EFES."""
+        self._require_running()
+        if self.workspace_perception_bridge is None:
+            raise RuntimeErrorHEA("Workspace perception is unavailable")
+        return await self.workspace_perception_bridge.capture_and_evaluate(
+            area_id, include_cursor=include_cursor
+        )
 
     async def analyze_image_file(self, image_path: str | Path, prompt: str | None = None) -> VisionResult:
         """Analyze one explicitly supplied local image; result remains untrusted and is not persisted."""

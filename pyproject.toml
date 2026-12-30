@@ -16,7 +16,7 @@ dependencies = ["cryptography>=51.0.1", "argon2-cffi>=23.1"]
 vad-silero = ["silero-vad[onnx-cpu]>=6.2"]
 vision-image = ["Pillow>=13.0.0"]
 desktop = ["Pillow>=13.0.0", "mss>=10.0"]
-test = ["Pillow>=10.0", "jsonschema>=4.20,<5"]
+test = ["Pillow>=10.0", "jsonschema>=4.20,<5", "packaging>=23"]
 
 [project.scripts]
 hea = "hea.__main__:main"
