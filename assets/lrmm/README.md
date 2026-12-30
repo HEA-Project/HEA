@@ -1,1 +1,0 @@
-/home/mrrat0/Projects/OpenAAI/HEA/docs/LRMM.md

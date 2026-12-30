@@ -1,5 +1,0 @@
-#!/bin/bash
-
-# Start Forge + Codex
-forge start -d
-forge status
