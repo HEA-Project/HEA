@@ -77,3 +77,14 @@ The notebook preserves smoke candidates without a matching manifest and searches
 for an older complete pair. If none exists, it runs a new smoke test with a
 unique filename. Full dataset checkpoints still require a matching manifest.
 The source bundle is unchanged from 1.33.3. Live Drive behavior remains unverified.
+
+## FC4-03 notebook 1.33.5 — generation diagnostics
+
+The reported generation exit code did not include the child process error.
+The notebook now forwards stdout and stderr through Python and includes the last
+30 lines in the exception. It preserves the validated smoke manifest when
+importing a candidate, writes the manifest before the JSONL, and skips unpaired
+smoke files. The source bundle is unchanged from 1.33.4.
+
+The underlying Colab generation failure remains unconfirmed until the child
+process output is available. Keep the existing Drive dataset and checkpoints.

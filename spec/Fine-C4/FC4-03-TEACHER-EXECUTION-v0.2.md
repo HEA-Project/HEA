@@ -219,3 +219,8 @@ dataset directory in Drive.
 
 Notebook 1.33.4 uses `HEA-Colab-FC4-03-v1.33.4.zip`. Unpaired smoke candidates
 are preserved and skipped. Existing full dataset checkpoints are unchanged.
+
+Use `FC4-03-Teachers-T4-v1.33.5.ipynb` with
+`HEA-Colab-FC4-03-v1.33.5.zip`. Existing Drive checkpoints should be retained.
+If generation fails, include the last output shown in the exception when
+reporting the error.
