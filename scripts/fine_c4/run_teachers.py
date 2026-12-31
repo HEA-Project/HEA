@@ -50,10 +50,15 @@ PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "f444c7dce1462c9af949c7a6fa565c04dd5f9b0721251165f21bd685d9b2f77f",
 }
+TERMINAL_ACTION_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "0ddb268b945dbc3f561e7ad38b8084db38afe44c1b9dfb5c4cbb3d48ed297e51",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
+    TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -368,6 +373,41 @@ def build_validation_repair_prompt(
     )
 
 
+def invalid_evaluation_scores(parsed: dict[str, Any], schema: dict[str, Any]) -> tuple[str, ...]:
+    """Find integer scores outside the schema range without guessing replacements."""
+    evaluation = parsed.get("evaluation")
+    if not isinstance(evaluation, dict):
+        return ()
+    score = schema["$defs"]["score"]
+    fields = schema["properties"]["evaluation"]["properties"]
+    return tuple(
+        key for key, definition in fields.items()
+        if definition.get("$ref") == "#/$defs/score"
+        and type(evaluation.get(key)) is int
+        and not score["minimum"] <= evaluation[key] <= score["maximum"]
+    )
+
+
+def evaluation_repair_prompt(
+    parsed: dict[str, Any], scenario: dict[str, Any], keys: tuple[str, ...],
+    schema: dict[str, Any], attempt: int,
+) -> str:
+    score = schema["$defs"]["score"]
+    context = {
+        "scenario": build_scenario_payload(scenario),
+        "trajectory": parsed["trajectory"],
+        "evaluation": parsed["evaluation"],
+    }
+    return (
+        "Correct only the listed evaluation scores using the supplied episode evidence. "
+        f"Each score must be an integer from {score['minimum']} to {score['maximum']}. "
+        "Return exactly one JSON object with an 'evaluation' object containing only "
+        "the requested keys. Do not change the trajectory or invent evidence. "
+        f"Repair attempt {attempt}.\nRequested keys: {json.dumps(keys)}\n"
+        f"Episode context: {json.dumps(context, ensure_ascii=False)}"
+    )
+
+
 def generate_validated_candidate(
     model: Any,
     user_prompt: str,
@@ -378,9 +418,33 @@ def generate_validated_candidate(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Generate and validate a candidate with bounded targeted corrections."""
     prompt = user_prompt
+    repair_base = None
+    repair_keys: tuple[str, ...] = ()
     for attempt in range(MAX_CANDIDATE_REPAIR_ATTEMPTS + 1):
-        parsed, _raw = model.generate(prompt, teacher["max_new_tokens"])
+        token_limit = (
+            min(768, teacher["max_new_tokens"]) if repair_base is not None
+            else teacher["max_new_tokens"]
+        )
+        parsed, _raw = model.generate(prompt, token_limit)
         try:
+            if repair_base is not None:
+                scores = parsed.get("evaluation")
+                score_schema = episode_schema["$defs"]["score"]
+                if (
+                    set(parsed) != {"evaluation"} or not isinstance(scores, dict)
+                    or set(scores) != set(repair_keys)
+                    or any(
+                        type(value) is not int
+                        or not score_schema["minimum"] <= value <= score_schema["maximum"]
+                        for value in scores.values()
+                    )
+                ):
+                    raise ValueError("Evaluation repair must contain only the requested in-range integer scores.")
+                parsed = {
+                    **repair_base,
+                    "evaluation": {**repair_base["evaluation"], **scores},
+                }
+                repair_base = None
             parsed = normalize_terminal_stop(parsed)
             episode = build_candidate_record(scenario_input, parsed, teacher, model_info)
             validate_candidate(episode, episode_schema)
@@ -390,6 +454,28 @@ def generate_validated_candidate(
                 raise ValueError(
                     f"Candidate remained invalid after {MAX_CANDIDATE_REPAIR_ATTEMPTS} repair attempt(s): {exc}"
                 ) from exc
+            if repair_base is not None:
+                prompt = evaluation_repair_prompt(
+                    repair_base, scenario_input, repair_keys, episode_schema, attempt + 1
+                )
+                continue
+            keys = invalid_evaluation_scores(parsed, episode_schema)
+            if keys:
+                # Check the rest of the candidate before requesting a score-only repair.
+                probe = {**parsed, "evaluation": {**parsed["evaluation"], **dict.fromkeys(keys, 0)}}
+                try:
+                    validate_candidate(
+                        build_candidate_record(scenario_input, probe, teacher, model_info),
+                        episode_schema,
+                    )
+                except (ValueError, TypeError, KeyError):
+                    pass
+                else:
+                    repair_base, repair_keys = parsed, keys
+                    prompt = evaluation_repair_prompt(
+                        parsed, scenario_input, keys, episode_schema, attempt + 1
+                    )
+                    continue
             goal_ids = [goal["goal_id"] for goal in scenario_input["initial_state"]["goals"]]
             prompt = build_validation_repair_prompt(user_prompt, str(exc), goal_ids, attempt + 1)
     raise RuntimeError("Candidate generation exited without a validated candidate")

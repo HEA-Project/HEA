@@ -107,3 +107,13 @@ normalized output. Other invalid actions still require repair or fail validation
 The exact 1.33.6 runner descriptor is recognized for checkpoint migration when
 the remaining manifest fields match. Existing candidates are preserved.
 Live Colab generation remains unverified.
+
+## FC4-03 1.33.8 — bounded evaluation-score repair
+
+Out-of-range integer evaluation scores are re-requested from the teacher with
+the episode evidence and the schema's score bounds. Only the requested fields
+are merged into the candidate. The trajectory and other scores remain unchanged.
+The normal full-candidate validator still runs before checkpointing.
+
+The exact 1.33.7 runner descriptor is accepted for checkpoint migration when
+all other manifest fields match. Live Colab generation remains unverified.

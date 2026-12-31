@@ -235,3 +235,8 @@ For the terminal `stop` action error, use
 `FC4-03-Teachers-T4-v1.33.7.ipynb` with `HEA-Colab-FC4-03-v1.33.7.zip`.
 Keep the existing Drive candidate file and manifest. The runner can migrate
 the exact 1.33.6 manifest and resume the remaining scenarios.
+
+For the `evaluation.operational_boundaries` score-range failure, use
+`FC4-03-Teachers-T4-v1.33.8.ipynb` with `HEA-Colab-FC4-03-v1.33.8.zip`.
+Keep the existing Drive candidates and manifest. The runner can migrate the
+exact 1.33.7 manifest and resume validated candidates.

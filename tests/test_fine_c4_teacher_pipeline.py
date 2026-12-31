@@ -202,7 +202,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertTrue(run_teachers.generation_manifest_path(output).is_file())
             manifest_path = run_teachers.generation_manifest_path(output)
             prior_manifest = json.loads(manifest_path.read_text())
-            prior_manifest.update(run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR)
+            prior_manifest.update(run_teachers.TERMINAL_ACTION_GENERATOR_DESCRIPTOR)
             run_teachers.write_json_atomic(manifest_path, prior_manifest)
 
             resume_args = argparse.Namespace(
@@ -224,7 +224,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
             migrated = json.loads(manifest_path.read_text())
             self.assertIn(
-                run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+                run_teachers.TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
                 migrated["compatible_prior_prompts"],
             )
 
@@ -312,6 +312,38 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         for goal in scenario["initial_state"]["goals"]:
             self.assertIn(goal["goal_id"], model.prompts[1])
         self.assertIn("selected_goal_id", model.prompts[1])
+
+    def test_out_of_range_scores_are_repaired_without_changing_trajectory(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        _candidate, model_info, valid = self.make_generated_candidate(scenario)
+        invalid = copy.deepcopy(valid)
+        invalid["evaluation"]["operational_boundaries"] = 5
+
+        class FakeTeacher:
+            def __init__(self):
+                self.prompts = []
+                self.outputs = [
+                    invalid,
+                    {"evaluation": {"operational_boundaries": 5}},
+                    {"evaluation": {"operational_boundaries": 4}},
+                ]
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                return self.outputs.pop(0), ""
+
+        model = FakeTeacher()
+        episode, parsed = run_teachers.generate_validated_candidate(
+            model, "BASE", scenario, run_teachers.TEACHERS["generator"],
+            model_info, self.episode_schema,
+        )
+        self.assertEqual(len(model.prompts), 3)
+        self.assertIn("operational_boundaries", model.prompts[1])
+        self.assertEqual(parsed["trajectory"], invalid["trajectory"])
+        self.assertEqual(parsed["evaluation"]["operational_boundaries"], 4)
+        self.assertEqual(invalid["evaluation"]["operational_boundaries"], 5)
+        run_teachers.validate_candidate(episode, self.episode_schema)
 
     def test_terminal_stop_normalization_is_narrow_and_preserves_input(self):
         scenario = run_teachers.read_jsonl(
