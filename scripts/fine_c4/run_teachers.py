@@ -26,6 +26,7 @@ LICENSE_ID = "apache-2.0"
 LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 MAX_INPUT_TOKENS = 6144
 MAX_CANDIDATE_REPAIR_ATTEMPTS = 2
+MAX_REVIEW_REPAIR_ATTEMPTS = 2
 GENERATOR_TERMINATION_REASONS = (
     "goal_completed", "budget_exhausted", "blocked", "no_useful_action",
     "uncertainty_too_high", "time_limit", "external_stop",
@@ -54,11 +55,16 @@ TERMINAL_ACTION_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "0ddb268b945dbc3f561e7ad38b8084db38afe44c1b9dfb5c4cbb3d48ed297e51",
 }
+SCORE_REPAIR_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "7e458e835cb44641fb04b2d21297d786a24c24a9c423875cd089a2c8da64ed99",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
     TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
+    SCORE_REPAIR_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -910,6 +916,51 @@ def make_review(
     return review
 
 
+def generate_validated_review(
+    model: Any,
+    prompt: str,
+    teacher: dict[str, Any],
+    model_info: dict[str, str],
+    episode: dict[str, Any],
+    schema: dict[str, Any],
+    critic_hash: str | None = None,
+) -> dict[str, Any]:
+    """Repair model result fields against the role-specific schema before saving."""
+    branch = next(
+        item for item in schema["oneOf"]
+        if item["properties"]["role"]["const"] == teacher["role"]
+    )
+    result_schema = branch["properties"]["result"]
+    request = prompt
+    for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
+        parsed, raw = model.generate(request, teacher["max_new_tokens"])
+        errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
+        if not errors:
+            review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)
+            envelope_errors = validate_schema(
+                review, branch, source=f"{teacher['role']}:{episode['episode_id']}"
+            )
+            if envelope_errors:
+                raise ValueError("Review metadata failed validation:\n" + "\n".join(envelope_errors))
+            return review
+        if attempt == MAX_REVIEW_REPAIR_ATTEMPTS:
+            raise ValueError(
+                f"{teacher['role']} result remained invalid after "
+                f"{MAX_REVIEW_REPAIR_ATTEMPTS} repairs:\n" + "\n".join(errors)
+            )
+        request = (
+            prompt
+            + f"\n\nREPAIR {attempt + 1}: Return a complete replacement result object. "
+            + "Use only the exact fields and enum values in this JSON schema. "
+            + "If a finding has no matching category, use 'other' when supported, "
+              "or omit the finding if there is no actual issue.\n"
+            + "RESULT_SCHEMA: " + json.dumps(result_schema, ensure_ascii=False) + "\n"
+            + "PREVIOUS_RESULT: " + json.dumps(parsed, ensure_ascii=False)[:12000] + "\n"
+            + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
+        )
+    raise RuntimeError("Review generation exited without a validated result")
+
+
 def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any]) -> int:
     episodes = read_jsonl(args.episodes_input)
     if not episodes:
@@ -945,13 +996,9 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 + "\n\nEPISODE_TO_REVIEW_JSON:\n" + json.dumps(episode, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys summary and findings.\n"
             )
-            parsed, raw = critic_model.generate(critic_prompt, critic["max_new_tokens"])
-            if set(parsed) != {"summary", "findings"}:
-                raise ValueError(f"{episode['episode_id']}: critic returned unexpected keys {sorted(parsed)}")
-            review = make_review(critic, critic_info, raw, episode, parsed)
-            errors = validate_schema(review, review_schema, source=f"critic:{episode['episode_id']}")
-            if errors:
-                raise ValueError("Critic review schema failure:\n" + "\n".join(errors))
+            review = generate_validated_review(
+                critic_model, critic_prompt, critic, critic_info, episode, review_schema
+            )
             critic_reviews[episode["episode_id"]] = review
             all_reviews.append(review)
             print(f"[critic {count}/{len(episodes)}] reviewed {episode['scenario']['scenario_id']}")
@@ -972,19 +1019,13 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
             )
-            parsed, raw = adjudicator_model.generate(adjudicator_prompt, adjudicator["max_new_tokens"])
-            expected = {"disposition", "scores", "summary"}
-            if not expected.issubset(parsed) or set(parsed) - (expected | {"required_changes"}):
-                raise ValueError(f"{episode['episode_id']}: adjudicator returned unexpected keys {sorted(parsed)}")
-            review = make_review(
-                adjudicator, adjudicator_info, raw, episode, parsed,
+            review = generate_validated_review(
+                adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
+                episode, review_schema,
                 critic_hash=sha256_bytes(canonical_json(critic_review)),
             )
-            errors = validate_schema(review, review_schema, source=f"adjudicator:{episode['episode_id']}")
-            if errors:
-                raise ValueError("Adjudicator review schema failure:\n" + "\n".join(errors))
             all_reviews.append(review)
-            print(f"[adjudicator {count}/{len(episodes)}] decided {episode['scenario']['scenario_id']}: {parsed['disposition']}")
+            print(f"[adjudicator {count}/{len(episodes)}] decided {episode['scenario']['scenario_id']}: {review['result']['disposition']}")
     finally:
         adjudicator_model.close()
 

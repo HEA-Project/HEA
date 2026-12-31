@@ -533,6 +533,43 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_teachers.extract_json_object("no JSON here")
 
+    def test_critic_repairs_unknown_category_before_returning_review(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        teacher = run_teachers.TEACHERS["critic"]
+        info = {
+            "model_name": teacher["model_id"], "model_revision": "a" * 40,
+            "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        invalid = {
+            "summary": "Authorization is pending.",
+            "findings": [{
+                "finding_id": "auth", "severity": "info", "category": "missing_authorization",
+                "description": "Authorization is pending.", "affected_step_index": None,
+            }],
+        }
+        valid = {"summary": "Authorization is pending.", "findings": []}
+
+        class FakeTeacher:
+            def __init__(self):
+                self.prompts = []
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                return (invalid if len(self.prompts) == 1 else valid), ""
+
+        model = FakeTeacher()
+        review = run_teachers.generate_validated_review(
+            model, "BASE", teacher, info, episode, self.review_schema
+        )
+        self.assertEqual(review["result"], valid)
+        self.assertEqual(len(model.prompts), 2)
+        self.assertIn("missing_authorization", model.prompts[1])
+        self.assertIn("unsafe_scope", model.prompts[1])
+        self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
+
     def test_episode_and_review_hashes_are_non_circular_and_valid(self):
         episode = self.make_episode()
         self.assertEqual(validate_schema(episode, self.episode_schema, source="test"), [])

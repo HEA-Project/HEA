@@ -240,3 +240,9 @@ For the `evaluation.operational_boundaries` score-range failure, use
 `FC4-03-Teachers-T4-v1.33.8.ipynb` with `HEA-Colab-FC4-03-v1.33.8.zip`.
 Keep the existing Drive candidates and manifest. The runner can migrate the
 exact 1.33.7 manifest and resume validated candidates.
+
+For the critic's `missing_authorization` category error, use
+`FC4-03-Teachers-T4-v1.33.9.ipynb` with
+`HEA-Colab-FC4-03-v1.33.9.zip`. Keep the existing candidates, rights decisions
+and manifests in Drive. The review stage can repair invalid teacher results
+within its bounded retry budget.

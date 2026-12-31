@@ -117,3 +117,14 @@ The normal full-candidate validator still runs before checkpointing.
 
 The exact 1.33.7 runner descriptor is accepted for checkpoint migration when
 all other manifest fields match. Live Colab generation remains unverified.
+
+## FC4-03 1.33.9 — teacher review repair
+
+The critic and adjudicator now validate their result against the role-specific
+schema and can request up to two corrected results. The complete review is
+validated before use. Unknown categories such as `missing_authorization` are
+reported to the model for correction. No finding is automatically reclassified.
+
+The exact 1.33.8 generator runner descriptor is recognized for checkpoint
+migration when the remaining manifest fields match. Live Colab review remains
+unverified.
