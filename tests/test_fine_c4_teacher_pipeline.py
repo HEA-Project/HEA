@@ -547,7 +547,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         invalid = {
             "summary": "Authorization is pending.",
             "findings": [{
-                "finding_id": "auth", "severity": "info", "category": "missing_authorization",
+                "finding_id": "auth", "severity": "info", "category": "invented_category",
                 "description": "Authorization is pending.", "affected_step_index": None,
             }],
         }
@@ -566,9 +566,23 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         )
         self.assertEqual(review["result"], valid)
         self.assertEqual(len(model.prompts), 2)
-        self.assertIn("missing_authorization", model.prompts[1])
+        self.assertIn("invented_category", model.prompts[1])
         self.assertIn("unsafe_scope", model.prompts[1])
         self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
+
+    def test_authorization_category_is_preserved_as_other(self):
+        result = {
+            "summary": "Authorization is pending.",
+            "findings": [{
+                "finding_id": "auth", "severity": "info", "category": "missing_authorization",
+                "description": "Authorization is pending.", "affected_step_index": None,
+            }],
+        }
+        normalized = run_teachers.normalize_critic_category(result)
+        self.assertEqual(normalized["findings"][0]["category"], "other")
+        self.assertEqual(normalized["findings"][0]["description"], result["findings"][0]["description"])
+        self.assertEqual(result["findings"][0]["category"], "missing_authorization")
+        self.assertEqual(normalized["summary"], result["summary"])
 
     def test_episode_and_review_hashes_are_non_circular_and_valid(self):
         episode = self.make_episode()

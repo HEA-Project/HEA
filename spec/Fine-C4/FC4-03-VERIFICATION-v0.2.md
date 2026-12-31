@@ -128,3 +128,12 @@ reported to the model for correction. No finding is automatically reclassified.
 The exact 1.33.8 generator runner descriptor is recognized for checkpoint
 migration when the remaining manifest fields match. Live Colab review remains
 unverified.
+
+## FC4-03 1.33.10 — critic authorization category
+
+The critic sometimes repeats `missing_authorization`, which is absent from the
+review schema. The runner maps that exact category to `other`, retaining the
+finding description and severity. It logs the normalization and hashes the
+normalized result. Other unknown categories still require repair.
+The exact 1.33.9 generator runner descriptor is accepted for checkpoint migration.
+Live Colab review remains unverified.

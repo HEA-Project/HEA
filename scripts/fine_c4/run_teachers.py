@@ -59,12 +59,17 @@ SCORE_REPAIR_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "7e458e835cb44641fb04b2d21297d786a24c24a9c423875cd089a2c8da64ed99",
 }
+REVIEW_REPAIR_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "33821468e3358b19821a5328dfa3694bbacd18d45fae60cc95f8c67396870dcb",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
     TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
     SCORE_REPAIR_GENERATOR_DESCRIPTOR,
+    REVIEW_REPAIR_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -916,6 +921,25 @@ def make_review(
     return review
 
 
+def normalize_critic_category(result: dict[str, Any]) -> dict[str, Any]:
+    """Preserve authorization findings under the schema's catch-all category."""
+    findings = result.get("findings")
+    if not isinstance(findings, list):
+        return result
+    updated = []
+    changed = False
+    for finding in findings:
+        if isinstance(finding, dict) and finding.get("category") == "missing_authorization":
+            updated.append({**finding, "category": "other"})
+            changed = True
+        else:
+            updated.append(finding)
+    if changed:
+        print("Normalized critic category missing_authorization to other.", flush=True)
+        return {**result, "findings": updated}
+    return result
+
+
 def generate_validated_review(
     model: Any,
     prompt: str,
@@ -934,6 +958,8 @@ def generate_validated_review(
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         parsed, raw = model.generate(request, teacher["max_new_tokens"])
+        if teacher["role"] == "critic":
+            parsed = normalize_critic_category(parsed)
         errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
         if not errors:
             review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)

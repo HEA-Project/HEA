@@ -246,3 +246,8 @@ For the critic's `missing_authorization` category error, use
 `HEA-Colab-FC4-03-v1.33.9.zip`. Keep the existing candidates, rights decisions
 and manifests in Drive. The review stage can repair invalid teacher results
 within its bounded retry budget.
+
+For a repeated `missing_authorization` critic category, use
+`FC4-03-Teachers-T4-v1.33.10.ipynb` with
+`HEA-Colab-FC4-03-v1.33.10.zip`. Keep the existing candidates, rights decisions
+and manifests in Drive.
