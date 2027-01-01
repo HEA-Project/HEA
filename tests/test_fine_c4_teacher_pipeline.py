@@ -645,12 +645,30 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             args = (output, teacher, info, [episode], self.review_schema)
             checkpoint = run_teachers.ReviewCheckpoint(*args, {"catalog": "test"})
             checkpoint.append(review)
+            prior_manifest = json.loads(checkpoint.manifest_path.read_text())
+            prior_manifest["runner_sha256"] = run_teachers.CHECKPOINT_GENERATOR_DESCRIPTOR["runner_sha256"]
+            run_teachers.write_json_atomic(checkpoint.manifest_path, prior_manifest)
             resumed = run_teachers.ReviewCheckpoint(*args, {"catalog": "test"})
             self.assertEqual(resumed.by_id[episode["episode_id"]], review)
+            self.assertEqual(
+                json.loads(resumed.manifest_path.read_text())["runner_sha256"],
+                run_teachers.sha256_file(Path(run_teachers.__file__)),
+            )
             with self.assertRaises(ValueError):
                 resumed.append(review)
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
+
+    def test_adjudicator_single_change_is_wrapped_without_rewriting(self):
+        result = {"required_changes": "Obtener más información."}
+        normalized = run_teachers.normalize_adjudicator_changes(result)
+        self.assertEqual(normalized["required_changes"], ["Obtener más información."])
+        self.assertIsInstance(result["required_changes"], str)
+        self.assertEqual(
+            run_teachers.normalize_adjudicator_changes({"required_changes": "x" * 501}),
+            {"required_changes": "x" * 501},
+        )
+        self.assertEqual(run_teachers.normalize_adjudicator_changes(normalized), normalized)
 
     def test_optional_null_review_fields_are_omitted(self):
         schema = self.review_schema["oneOf"][0]["properties"]["result"]

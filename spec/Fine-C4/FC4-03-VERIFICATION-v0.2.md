@@ -162,3 +162,14 @@ hashes, model metadata and, for adjudication, critic hashes. Mismatches stop
 the run without replacing the checkpoint. The final reviews.jsonl is written
 after both stages finish. The exact 1.33.11 generator descriptor is supported
 for checkpoint migration. Live Colab review remains unverified.
+
+## FC4-03 1.33.13 — adjudicator change lists
+
+A nonempty `required_changes` string within the schema's item limit is wrapped
+as a single-item array. Longer or otherwise invalid values still require repair.
+The normalized result is validated and hashed.
+
+Review checkpoint manifests from the exact 1.33.12 runner can be migrated when
+all other fields match and the saved reviews validate. Existing critic and
+adjudicator records are reused without regenerating them. Live Colab verification
+remains pending.

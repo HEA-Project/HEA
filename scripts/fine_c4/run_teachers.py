@@ -71,6 +71,10 @@ NULL_REPAIR_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "78e78c9327ad404fd62831139a284171b2f70ad5e062f9ab436368a9c8e0663d",
 }
+CHECKPOINT_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "8b5a79bd75ae02c6993a34afc0abf31a5de2d38237297b563dc18fb80414c4cb",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -80,6 +84,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     REVIEW_REPAIR_GENERATOR_DESCRIPTOR,
     CATEGORY_REPAIR_GENERATOR_DESCRIPTOR,
     NULL_REPAIR_GENERATOR_DESCRIPTOR,
+    CHECKPOINT_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -954,6 +959,15 @@ def omit_optional_nulls(value: Any, schema: dict[str, Any], path: str = "result"
     return value
 
 
+def normalize_adjudicator_changes(result: dict[str, Any]) -> dict[str, Any]:
+    """Wrap a single change in the array required by the review schema."""
+    changes = result.get("required_changes")
+    if isinstance(changes, str) and changes.strip() and len(changes) <= 500:
+        print("Normalized required_changes string to a one-item list.", flush=True)
+        return {**result, "required_changes": [changes]}
+    return result
+
+
 def normalize_critic_category(
     result: dict[str, Any], result_schema: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1007,6 +1021,8 @@ def generate_validated_review(
         parsed = omit_optional_nulls(parsed, result_schema)
         if teacher["role"] == "critic":
             parsed = normalize_critic_category(parsed, result_schema)
+        elif teacher["role"] == "adjudicator":
+            parsed = normalize_adjudicator_changes(parsed)
         errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
         if not errors:
             review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)
@@ -1067,9 +1083,14 @@ class ReviewCheckpoint:
         }
         if self.path.exists() and not self.manifest_path.is_file():
             raise ValueError(f"Review checkpoint lacks its manifest: {self.path}")
+        migrate_manifest = False
         if self.manifest_path.exists():
-            if json.loads(self.manifest_path.read_text(encoding="utf-8")) != manifest:
-                raise ValueError(f"Review checkpoint differs from this run: {self.manifest_path}")
+            saved = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+            if saved != manifest:
+                prior = {**manifest, "runner_sha256": CHECKPOINT_GENERATOR_DESCRIPTOR["runner_sha256"]}
+                if saved != prior:
+                    raise ValueError(f"Review checkpoint differs from this run: {self.manifest_path}")
+                migrate_manifest = True
         else:
             write_json_atomic(self.manifest_path, manifest)
         self.records = read_jsonl(self.path) if self.path.exists() else []
@@ -1077,6 +1098,9 @@ class ReviewCheckpoint:
         for record in self.records:
             self._validate(record)
             self.by_id[record["episode_id"]] = record
+        if migrate_manifest:
+            write_json_atomic(self.manifest_path, manifest)
+            print(f"Migrated validated review checkpoint: {self.manifest_path}", flush=True)
 
     def _validate(self, record: dict[str, Any]) -> None:
         errors = validate_schema(record, self.schema, source="review checkpoint")

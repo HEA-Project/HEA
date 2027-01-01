@@ -262,3 +262,8 @@ with `HEA-Colab-FC4-03-v1.33.12.zip`. Keep the existing dataset and rights
 decisions. Review progress is saved in role-specific partial JSONL files and
 their matching manifests beside `reviews.jsonl` in Drive. Keep those files
 together when resuming the same run.
+
+For the `required_changes` string error, use
+`FC4-03-Teachers-T4-v1.33.13.ipynb` with `HEA-Colab-FC4-03-v1.33.13.zip`.
+Keep the partial review JSONL files and their manifests in Drive alongside the
+existing dataset. Matching 1.33.12 checkpoints can be migrated and reused.
