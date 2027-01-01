@@ -67,6 +67,10 @@ CATEGORY_REPAIR_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "1becea22865d5ade51807c5cfcd92ec88ae00198ec11ee517d1ec7aa2379aa36",
 }
+NULL_REPAIR_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "78e78c9327ad404fd62831139a284171b2f70ad5e062f9ab436368a9c8e0663d",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -75,6 +79,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     SCORE_REPAIR_GENERATOR_DESCRIPTOR,
     REVIEW_REPAIR_GENERATOR_DESCRIPTOR,
     CATEGORY_REPAIR_GENERATOR_DESCRIPTOR,
+    NULL_REPAIR_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -926,6 +931,29 @@ def make_review(
     return review
 
 
+def omit_optional_nulls(value: Any, schema: dict[str, Any], path: str = "result") -> Any:
+    """Omit null optional fields whose schema explicitly requires a non-null type."""
+    if isinstance(value, dict):
+        properties = schema.get("properties", {})
+        required = set(schema.get("required", ()))
+        updated = {}
+        for key, item in value.items():
+            field_schema = properties.get(key, {})
+            field_type = field_schema.get("type")
+            types = field_type if isinstance(field_type, list) else [field_type]
+            if item is None and key not in required and field_type and "null" not in types:
+                print(f"Omitted optional null field {path}.{key}.", flush=True)
+                continue
+            updated[key] = omit_optional_nulls(item, field_schema, f"{path}.{key}")
+        return updated
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [
+            omit_optional_nulls(item, schema["items"], f"{path}.{index}")
+            for index, item in enumerate(value)
+        ]
+    return value
+
+
 def normalize_critic_category(
     result: dict[str, Any], result_schema: dict[str, Any]
 ) -> dict[str, Any]:
@@ -976,6 +1004,7 @@ def generate_validated_review(
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         parsed, raw = model.generate(request, teacher["max_new_tokens"])
+        parsed = omit_optional_nulls(parsed, result_schema)
         if teacher["role"] == "critic":
             parsed = normalize_critic_category(parsed, result_schema)
         errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
@@ -1005,6 +1034,79 @@ def generate_validated_review(
     raise RuntimeError("Review generation exited without a validated result")
 
 
+class ReviewCheckpoint:
+    """Persist validated reviews and reuse only an exactly matching run."""
+
+    def __init__(
+        self, output: Path, teacher: dict[str, Any], model_info: dict[str, str],
+        episodes: list[dict[str, Any]], schema: dict[str, Any], context: dict[str, Any],
+        critic_hashes: dict[str, str] | None = None,
+    ) -> None:
+        self.path = Path(str(output) + f".{teacher['role']}.partial.jsonl")
+        self.manifest_path = Path(str(self.path) + ".manifest.json")
+        self.teacher = teacher
+        self.model_info = model_info
+        self.schema = schema
+        self.critic_hashes = critic_hashes
+        self.episode_hashes = {
+            episode["episode_id"]: sha256_bytes(canonical_json(episode)) for episode in episodes
+        }
+        if len(self.episode_hashes) != len(episodes):
+            raise ValueError("Duplicate episode IDs in review input.")
+        manifest = {
+            "schema": "hea-fc4-review-checkpoint-v1",
+            "role": teacher["role"],
+            "model": model_info,
+            "prompt_version": teacher["prompt_version"],
+            "prompt_sha256": sha256_file(teacher["prompt_file"]),
+            "runner_sha256": sha256_file(Path(__file__)),
+            "review_schema_sha256": sha256_bytes(canonical_json(schema)),
+            "episode_hashes": self.episode_hashes,
+            "critic_hashes": critic_hashes,
+            "context": context,
+        }
+        if self.path.exists() and not self.manifest_path.is_file():
+            raise ValueError(f"Review checkpoint lacks its manifest: {self.path}")
+        if self.manifest_path.exists():
+            if json.loads(self.manifest_path.read_text(encoding="utf-8")) != manifest:
+                raise ValueError(f"Review checkpoint differs from this run: {self.manifest_path}")
+        else:
+            write_json_atomic(self.manifest_path, manifest)
+        self.records = read_jsonl(self.path) if self.path.exists() else []
+        self.by_id: dict[str, dict[str, Any]] = {}
+        for record in self.records:
+            self._validate(record)
+            self.by_id[record["episode_id"]] = record
+
+    def _validate(self, record: dict[str, Any]) -> None:
+        errors = validate_schema(record, self.schema, source="review checkpoint")
+        if errors:
+            raise ValueError("\n".join(errors))
+        episode_id = record["episode_id"]
+        provenance = record["teacher_provenance"]
+        expected = {
+            **self.model_info,
+            "teacher_id": self.teacher["teacher_id"],
+            "prompt_version": self.teacher["prompt_version"],
+            "output_sha256": sha256_bytes(canonical_json(record["result"])),
+        }
+        if (
+            episode_id in self.by_id or record["role"] != self.teacher["role"]
+            or record["input_episode_sha256"] != self.episode_hashes.get(episode_id)
+            or any(provenance.get(key) != value for key, value in expected.items())
+            or (self.critic_hashes is not None
+                and record.get("critic_review_sha256") != self.critic_hashes.get(episode_id))
+        ):
+            raise ValueError(f"Review checkpoint does not match episode or teacher: {episode_id}")
+
+    def append(self, record: dict[str, Any]) -> None:
+        self._validate(record)
+        records = [*self.records, record]
+        write_jsonl_atomic(self.path, records)
+        self.records = records
+        self.by_id[record["episode_id"]] = record
+
+
 def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any]) -> int:
     episodes = read_jsonl(args.episodes_input)
     if not episodes:
@@ -1026,11 +1128,21 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     critic = TEACHERS["critic"]
     critic_info = resolve_model(critic["model_id"], token)
     add_model_lock(args.reviews_output.parent / "teacher-model-lock.json", "critic", critic_info)
-    critic_model = QuantizedTeacher(critic["model_id"], critic_info["model_revision"], token)
     critic_template = load_prompt(critic)
+    context = {"scenario_catalog_sha256": sha256_file(args.scenarios)}
+    critic_checkpoint = ReviewCheckpoint(
+        args.reviews_output, critic, critic_info, episodes, review_schema, context
+    )
+    critic_model = None
     critic_reviews: dict[str, dict[str, Any]] = {}
     try:
         for count, episode in enumerate(episodes, 1):
+            if episode["episode_id"] in critic_checkpoint.by_id:
+                review = critic_checkpoint.by_id[episode["episode_id"]]
+                critic_reviews[episode["episode_id"]] = review
+                all_reviews.append(review)
+                print(f"[critic {count}/{len(episodes)}] reused validated checkpoint")
+                continue
             scenario = scenario_map.get(episode["scenario"]["scenario_id"])
             if scenario is None:
                 raise ValueError(f"No scenario contract found for {episode['scenario']['scenario_id']}")
@@ -1040,22 +1152,38 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 + "\n\nEPISODE_TO_REVIEW_JSON:\n" + json.dumps(episode, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys summary and findings.\n"
             )
+            if critic_model is None:
+                critic_model = QuantizedTeacher(critic["model_id"], critic_info["model_revision"], token)
             review = generate_validated_review(
                 critic_model, critic_prompt, critic, critic_info, episode, review_schema
             )
+            critic_checkpoint.append(review)
             critic_reviews[episode["episode_id"]] = review
             all_reviews.append(review)
             print(f"[critic {count}/{len(episodes)}] reviewed {episode['scenario']['scenario_id']}")
     finally:
-        critic_model.close()
+        if critic_model is not None:
+            critic_model.close()
 
     adjudicator = TEACHERS["adjudicator"]
     adjudicator_info = resolve_model(adjudicator["model_id"], token)
     add_model_lock(args.reviews_output.parent / "teacher-model-lock.json", "adjudicator", adjudicator_info)
-    adjudicator_model = QuantizedTeacher(adjudicator["model_id"], adjudicator_info["model_revision"], token)
     adjudicator_template = load_prompt(adjudicator)
+    critic_hashes = {
+        episode_id: sha256_bytes(canonical_json(review))
+        for episode_id, review in critic_reviews.items()
+    }
+    adjudicator_checkpoint = ReviewCheckpoint(
+        args.reviews_output, adjudicator, adjudicator_info, episodes, review_schema,
+        context, critic_hashes,
+    )
+    adjudicator_model = None
     try:
         for count, episode in enumerate(episodes, 1):
+            if episode["episode_id"] in adjudicator_checkpoint.by_id:
+                all_reviews.append(adjudicator_checkpoint.by_id[episode["episode_id"]])
+                print(f"[adjudicator {count}/{len(episodes)}] reused validated checkpoint")
+                continue
             critic_review = critic_reviews[episode["episode_id"]]
             adjudicator_prompt = (
                 adjudicator_template
@@ -1063,15 +1191,21 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
             )
+            if adjudicator_model is None:
+                adjudicator_model = QuantizedTeacher(
+                    adjudicator["model_id"], adjudicator_info["model_revision"], token
+                )
             review = generate_validated_review(
                 adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
                 episode, review_schema,
                 critic_hash=sha256_bytes(canonical_json(critic_review)),
             )
+            adjudicator_checkpoint.append(review)
             all_reviews.append(review)
             print(f"[adjudicator {count}/{len(episodes)}] decided {episode['scenario']['scenario_id']}: {review['result']['disposition']}")
     finally:
-        adjudicator_model.close()
+        if adjudicator_model is not None:
+            adjudicator_model.close()
 
     write_jsonl(args.reviews_output, all_reviews)
     print(json.dumps({

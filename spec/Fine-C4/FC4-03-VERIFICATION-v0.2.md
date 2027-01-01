@@ -149,3 +149,16 @@ validated and hashed before use.
 The exact 1.33.10 generator runner descriptor is accepted for checkpoint
 migration when the remaining manifest fields match. Live Colab review remains
 unverified.
+
+## FC4-03 1.33.12 — optional nulls and review checkpoints
+
+Optional review fields with an explicit non-null schema type are omitted when
+the teacher returns null. Required fields and nullable fields are preserved.
+The full review is still validated and the normalized result is hashed.
+
+Each validated critic and adjudicator review is checkpointed separately.
+A rerun reuses matching records after validating their manifests, episode
+hashes, model metadata and, for adjudication, critic hashes. Mismatches stop
+the run without replacing the checkpoint. The final reviews.jsonl is written
+after both stages finish. The exact 1.33.11 generator descriptor is supported
+for checkpoint migration. Live Colab review remains unverified.

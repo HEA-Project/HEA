@@ -256,3 +256,9 @@ For a repeated unknown critic category such as `missing_goal`, use
 `FC4-03-Teachers-T4-v1.33.11.ipynb` with
 `HEA-Colab-FC4-03-v1.33.11.zip`. Keep the existing candidates, rights decisions
 and manifests in Drive.
+
+For optional null review fields, use `FC4-03-Teachers-T4-v1.33.12.ipynb`
+with `HEA-Colab-FC4-03-v1.33.12.zip`. Keep the existing dataset and rights
+decisions. Review progress is saved in role-specific partial JSONL files and
+their matching manifests beside `reviews.jsonl` in Drive. Keep those files
+together when resuming the same run.

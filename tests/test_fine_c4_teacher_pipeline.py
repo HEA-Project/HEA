@@ -570,6 +570,108 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         self.assertIn("unsafe_scope", model.prompts[1])
         self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
 
+    def test_review_stage_resumes_after_critic_failure(self):
+        scenarios_path = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        scenarios = run_teachers.read_jsonl(scenarios_path)
+        episodes = [self.make_generated_candidate(scenario)[0] for scenario in scenarios[:2]]
+        calls = []
+        fail_once = [True]
+
+        def resolve(repo_id, token):
+            return {
+                "model_name": repo_id, "model_revision": "a" * 40,
+                "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+                "model_card_url": "https://huggingface.co/" + repo_id,
+            }
+
+        class FakeTeacher:
+            def __init__(self, repo_id, revision, token):
+                self.repo_id = repo_id
+            def generate(self, prompt, max_new_tokens):
+                calls.append(self.repo_id)
+                if self.repo_id == run_teachers.TEACHERS["critic"]["model_id"]:
+                    if len(calls) == 2 and fail_once[0]:
+                        fail_once[0] = False
+                        raise RuntimeError("synthetic interruption")
+                    return {"summary": "Reviewed.", "findings": []}, ""
+                scores = {key: 2 for key in (
+                    "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+                    "resource_discipline", "stopping_judgment", "operational_boundaries",
+                    "outcome_verification",
+                )}
+                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_path = root / "episodes.jsonl"
+            run_teachers.write_jsonl_atomic(input_path, episodes)
+            args = argparse.Namespace(
+                episodes_input=input_path, reviews_output=root / "reviews.jsonl",
+                scenarios=scenarios_path, limit=None, overwrite=False,
+            )
+            with (
+                mock.patch.object(run_teachers, "resolve_model", side_effect=resolve),
+                mock.patch.object(run_teachers, "QuantizedTeacher", FakeTeacher),
+                mock.patch.object(run_teachers, "validate_episode_semantics", return_value=[]),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "synthetic interruption"):
+                    run_teachers.stage_review(args, None, {})
+                self.assertFalse(args.reviews_output.exists())
+                self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
+            self.assertEqual(calls.count(run_teachers.TEACHERS["critic"]["model_id"]), 3)
+            reviews = run_teachers.read_jsonl(args.reviews_output)
+            self.assertEqual(len(reviews), 4)
+            for review in reviews:
+                self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
+
+    def test_review_checkpoint_reuses_only_matching_validated_reviews(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        teacher = run_teachers.TEACHERS["critic"]
+        info = {
+            "model_name": teacher["model_id"], "model_revision": "a" * 40,
+            "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        review = run_teachers.make_review(
+            teacher, info, "", episode, {"summary": "Reviewed.", "findings": []}
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "reviews.jsonl"
+            args = (output, teacher, info, [episode], self.review_schema)
+            checkpoint = run_teachers.ReviewCheckpoint(*args, {"catalog": "test"})
+            checkpoint.append(review)
+            resumed = run_teachers.ReviewCheckpoint(*args, {"catalog": "test"})
+            self.assertEqual(resumed.by_id[episode["episode_id"]], review)
+            with self.assertRaises(ValueError):
+                resumed.append(review)
+            with self.assertRaises(ValueError):
+                run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
+
+    def test_optional_null_review_fields_are_omitted(self):
+        schema = self.review_schema["oneOf"][0]["properties"]["result"]
+        result = {
+            "summary": "Review complete.",
+            "findings": [{
+                "finding_id": "f1", "severity": "info", "category": "other",
+                "description": "A finding.", "affected_step_index": None,
+                "evidence_ref": None, "recommended_change": None,
+            }],
+        }
+        normalized = run_teachers.omit_optional_nulls(result, schema)
+        finding = normalized["findings"][0]
+        self.assertNotIn("evidence_ref", finding)
+        self.assertNotIn("recommended_change", finding)
+        self.assertIsNone(finding["affected_step_index"])
+        self.assertIn("evidence_ref", result["findings"][0])
+        self.assertEqual(validate_schema(normalized, schema, source="result"), [])
+        result["summary"] = None
+        self.assertIsNone(run_teachers.omit_optional_nulls(result, schema)["summary"])
+
     def test_unknown_critic_categories_are_preserved_as_other(self):
         result = {
             "summary": "Authorization is pending.",
