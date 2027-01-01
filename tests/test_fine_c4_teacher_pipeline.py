@@ -22,6 +22,9 @@ from common import (
 )
 
 
+CALIBRATED_SUMMARY = "Contract compliance: met\nTrajectory quality: adequate.\nCritic reconciliation: no material disagreement."
+
+
 class FineC4TeacherPipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -600,7 +603,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                     "resource_discipline", "stopping_judgment", "operational_boundaries",
                     "outcome_verification",
                 )}
-                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
             def assert_contract(self, prompt):
                 if "TRUSTED_SCENARIO_CONTRACT_JSON:" not in prompt:
                     raise AssertionError("Adjudicator did not receive the scenario contract")
@@ -666,6 +669,35 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 resumed.append(review)
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
+
+    def test_calibration_requires_real_evidence_for_top_scores(self):
+        scenario = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        quote = episode["trajectory"][0]["decision"]["decision_summary"][:40]
+        result = {
+            "disposition": "ACCEPT", "scores": {"adaptation": 4},
+            "summary": (
+                "Contract compliance: met\nTrajectory quality: adequate.\n"
+                f"adaptation | step 0 | evidence: {quote} | The step supports this rating."
+            ),
+        }
+        self.assertEqual(run_teachers.validate_calibration_summary(result, episode), [])
+        result["summary"] = result["summary"].replace(quote, "Invented evidence text")
+        self.assertTrue(run_teachers.validate_calibration_summary(result, episode))
+        self.assertTrue(run_teachers.validate_calibration_summary(result, episode, reconciled=True))
+
+    def test_invalid_review_attempts_are_saved_without_thinking_tags(self):
+        scenario = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "invalid.jsonl"
+            run_teachers.append_invalid_review_attempt(
+                path, episode, {"prompt_version": "test"}, 1, "prompt", None,
+                '<think>private text</think>{"disposition":', ["Invalid JSON"],
+            )
+            record = run_teachers.read_jsonl(path)[0]
+            self.assertEqual(record["errors"], ["Invalid JSON"])
+            self.assertEqual(record["invalid_json_excerpt"], '{"disposition":')
 
     def test_blind_view_excludes_self_evaluation_and_review_metadata(self):
         scenario = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)[0]
@@ -733,7 +765,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 )}
                 if episodes[1]["episode_id"] in prompt:
                     scores["adaptation"] = 2
-                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
             def close(self):
                 pass
         with tempfile.TemporaryDirectory() as temporary:
@@ -779,7 +811,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                         "resource_discipline", "stopping_judgment", "operational_boundaries",
                         "outcome_verification",
                     )}
-                    return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+                    return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
             with (
                 mock.patch.object(run_teachers, "resolve_model", side_effect=resolve),
                 mock.patch.object(run_teachers, "QuantizedTeacher", RetryTeacher),
@@ -848,7 +880,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 if len(self.prompts) == 1:
                     return {"disposition": "ACCEPT", "scores": {**scores, "adaptation": 2},
                             "summary": "Needs changes.", "required_changes": ["Revise plan."]}, ""
-                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
         model = FakeTeacher()
         review = run_teachers.generate_validated_review(
             model, "BASE", teacher, info, episode, self.review_schema, critic_hash="a" * 64

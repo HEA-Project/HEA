@@ -86,6 +86,15 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.19 calibrates both Teacher C passes with prompt v0.5. The summary
+separates contract compliance from trajectory quality. Each score of 4 needs
+a quoted step or termination and a short rationale. The runner checks that
+the quote exists. A human still needs to assess its relevance and the critic
+disagreement. Failed attempts are saved next to the review output as
+`*.invalid-attempts.jsonl` when they occur. These diagnostic records are
+excluded from the training dataset. The sample notebook remains gated by
+`RUN_FULL_REVIEW = False` and preserves prior checkpoints.
+
 Revision 1.33.17 evaluates Teacher C in two passes. The first receives the
 contract and trajectory without the generator's self-evaluation or critic
 review. The second compares the independent assessment with the critic. Both
