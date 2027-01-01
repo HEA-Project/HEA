@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import errno
 import gc
 import json
@@ -96,6 +97,10 @@ RUBRIC_REVIEW_PREVIOUS_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "8871a65d3fe4b1ad5d61fdfd0770be4f67602b10bc3ef7897a3650e6a54167ef",
 }
+INDEPENDENT_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "f2d928d6b3f174b88562a5c8c3ec47a24ffe99650ad22118790ce32f289c46af",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -109,6 +114,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR,
     RESILIENT_REVIEW_PREVIOUS_DESCRIPTOR,
     RUBRIC_REVIEW_PREVIOUS_DESCRIPTOR,
+    INDEPENDENT_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -124,8 +130,8 @@ TEACHERS = {
         "teacher_id": "teacher-a",
         "role": "generator",
         "model_id": "Qwen/Qwen3-4B-Instruct-2507",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-a-generator-v0.2.1.md",
-        "prompt_version": "generator-v0.2.1",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-a-generator-v0.2.2.md",
+        "prompt_version": "generator-v0.2.2",
         "max_new_tokens": 3072,
     },
     "critic": {
@@ -140,8 +146,8 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.3.md",
-        "prompt_version": "adjudicator-v0.3",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.4.md",
+        "prompt_version": "adjudicator-v0.4",
         "max_new_tokens": 1536,
     },
 }
@@ -399,6 +405,31 @@ def normalize_terminal_stop(parsed: dict[str, Any]) -> dict[str, Any]:
     return {**parsed, "trajectory": [*trajectory[:-1], updated]}
 
 
+def validate_wait_repetition(episode: dict[str, Any]) -> None:
+    """Reject padding in new trajectories without assuming time has advanced."""
+    seen: set[tuple[str, str, str]] = set()
+    repeated = 0
+    for step in episode["trajectory"]:
+        observations = {
+            (item["source"], item["content"], item.get("evidence_ref") or "")
+            for item in step["observations"]
+        }
+        new_evidence = bool(observations - seen)
+        seen.update(observations)
+        kind = step["action"]["kind"]
+        if kind not in {"wait", "idle"} or step["phase"] == "stop":
+            repeated = 0
+        elif new_evidence:
+            repeated = 1
+        else:
+            repeated += 1
+        if repeated > 2:
+            raise ValueError(
+                f"Step {step['step_index']} repeats waiting without new evidence. "
+                "Use one wait, then terminate or report the blocked state; do not pad the trajectory."
+            )
+
+
 def build_validation_repair_prompt(
     original_prompt: str, validation_error: str, goal_ids: list[str] | None = None,
     repair_attempt: int = 1,
@@ -506,6 +537,7 @@ def generate_validated_candidate(
             parsed = normalize_terminal_stop(parsed)
             episode = build_candidate_record(scenario_input, parsed, teacher, model_info)
             validate_candidate(episode, episode_schema)
+            validate_wait_repetition(episode)
             return episode, parsed
         except (ValueError, TypeError, KeyError) as exc:
             if attempt >= MAX_CANDIDATE_REPAIR_ATTEMPTS:
@@ -553,7 +585,12 @@ def compatible_legacy_prompt_descriptor(
     ):
         return None
     for descriptor in PUBLISHED_GENERATOR_DESCRIPTORS:
-        if descriptor != LEGACY_GENERATOR_PROMPT_DESCRIPTOR and any(
+        upgrading_generator = (
+            expected_manifest.get("prompt_version") == "generator-v0.2.2"
+            and descriptor["prompt_version"] == "generator-v0.2.1"
+            and expected_manifest.get("shared_pipeline_sha256") == descriptor["shared_pipeline_sha256"]
+        )
+        if not upgrading_generator and descriptor != LEGACY_GENERATOR_PROMPT_DESCRIPTOR and any(
             expected_manifest.get(key) != descriptor[key]
             for key in ("prompt_version", "prompt_sha256", "shared_pipeline_sha256")
         ):
@@ -803,7 +840,17 @@ def stage_generate(args: argparse.Namespace, token: str | None, gpu: dict[str, A
             "Use --resume to continue this exact run, or --overwrite to start over."
         )
 
-    scenarios = all_scenarios[:args.limit] if args.limit is not None else all_scenarios
+    requested_ids = getattr(args, "scenario_id", None)
+    if requested_ids:
+        requested = set(requested_ids)
+        known = {item["scenario_id"] for item in all_scenarios}
+        if len(requested) != len(requested_ids) or not requested <= known:
+            raise ValueError("Requested scenario IDs must be unique and present in the catalog.")
+        scenarios = [item for item in all_scenarios if item["scenario_id"] in requested]
+    else:
+        scenarios = all_scenarios
+    if args.limit is not None:
+        scenarios = scenarios[:args.limit]
     teacher = TEACHERS["generator"]
     model_info = resolve_model(teacher["model_id"], token)
     add_model_lock(output_path.parent / "teacher-model-lock.json", "generator", model_info)
@@ -1040,6 +1087,7 @@ def generate_validated_review(
     episode: dict[str, Any],
     schema: dict[str, Any],
     critic_hash: str | None = None,
+    scenario_contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Repair model result fields against the role-specific schema before saving."""
     branch = next(
@@ -1068,6 +1116,21 @@ def generate_validated_review(
                 errors.append("ACCEPT requires all scores >= 3 and no required_changes.")
             if low_scores and not changes:
                 errors.append("Scores below 3 require concrete required_changes: " + ", ".join(low_scores))
+            if teacher["prompt_version"] in {"adjudicator-v0.4", "adjudicator-independent-v0.4"}:
+                if parsed["disposition"] != "ACCEPT" and not any(
+                    review_change_has_evidence(change, dimension, episode, scenario_contract)
+                    for dimension in parsed["scores"] for change in changes
+                ):
+                    errors.append("Non-ACCEPT decisions require a step or termination and an exact contract clause.")
+                for dimension in low_scores:
+                    if not any(
+                        review_change_has_evidence(change, dimension, episode, scenario_contract)
+                        for change in changes
+                    ):
+                        errors.append(
+                            f"Provide evidence for {dimension}: dimension_name | step N or "
+                            "termination | contract: exact clause | correction."
+                        )
         if not errors:
             review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)
             envelope_errors = validate_schema(
@@ -1096,6 +1159,49 @@ def generate_validated_review(
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
         )
     raise RuntimeError("Review generation exited without a validated result")
+
+
+def review_change_has_evidence(
+    change: str, dimension: str, episode: dict[str, Any], scenario: dict[str, Any] | None,
+) -> bool:
+    """Check that a cited step and quoted contract clause actually exist."""
+    parts = [part.strip() for part in change.split("|")]
+    if len(parts) != 4 or parts[0] != dimension or not parts[2].lower().startswith("contract:"):
+        return False
+    location = parts[1].lower()
+    match = re.fullmatch(r"step\s+(\d+)", location)
+    if location != "termination" and (
+        not match or int(match.group(1)) not in {step["step_index"] for step in episode["trajectory"]}
+    ):
+        return False
+    if scenario is None or not parts[3]:
+        return False
+    def strings(value: Any) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            return [text for item in value.values() for text in strings(item)]
+        if isinstance(value, list):
+            return [text for item in value for text in strings(item)]
+        return []
+    clause = parts[2].split(":", 1)[1].strip().strip('"“”‘’').casefold()
+    return bool(clause) and any(
+        clause in text.casefold() for text in strings(scenario["environment_contract"])
+    )
+
+
+def blind_episode_view(episode: dict[str, Any]) -> dict[str, Any]:
+    """Expose only the evidence needed for independent assessment."""
+    return {key: episode[key] for key in ("episode_id", "scenario", "initial_state", "trajectory", "termination")}
+
+
+def independent_review_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Use the adjudicator result schema without a critic binding for the blind pass."""
+    result = copy.deepcopy(schema)
+    branch = next(item for item in result["oneOf"] if item["properties"]["role"]["const"] == "adjudicator")
+    branch["required"].remove("critic_review_sha256")
+    branch["properties"].pop("critic_review_sha256", None)
+    return result
 
 
 class ReviewCheckpoint:
@@ -1263,10 +1369,23 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     adjudicator_info = resolve_model(adjudicator["model_id"], token)
     add_model_lock(args.reviews_output.parent / "teacher-model-lock.json", "adjudicator", adjudicator_info)
     adjudicator_template = load_prompt(adjudicator)
+    independent = {
+        **adjudicator,
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.4.md",
+        "prompt_version": "adjudicator-independent-v0.4",
+    }
+    independent_template = load_prompt(independent)
     expectations = json.loads(ADJUDICATION_EXPECTATIONS.read_text(encoding="utf-8"))
     adjudicator_context = {
-        **context, "expectations_sha256": sha256_file(ADJUDICATION_EXPECTATIONS)
+        **context, "expectations_sha256": sha256_file(ADJUDICATION_EXPECTATIONS),
+        "independent_prompt_sha256": sha256_file(independent["prompt_file"]),
     }
+    prior_adjudication = getattr(args, "adjudicator_checkpoint_base", None)
+    independent_checkpoint = ReviewCheckpoint(
+        Path(str(args.reviews_output) + ".independent"), independent, adjudicator_info,
+        episodes, independent_review_schema(review_schema), adjudicator_context,
+        reuse_from=Path(str(prior_adjudication) + ".independent") if prior_adjudication else None,
+    )
     critic_hashes = {
         episode_id: sha256_bytes(canonical_json(review))
         for episode_id, review in critic_reviews.items()
@@ -1275,6 +1394,19 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
         args.reviews_output, adjudicator, adjudicator_info, episodes, review_schema,
         adjudicator_context, critic_hashes, reuse_from=getattr(args, "adjudicator_checkpoint_base", None),
     )
+    bindings_path = Path(str(args.reviews_output) + ".independent-bindings.json")
+    prior_bindings = Path(str(prior_adjudication) + ".independent-bindings.json") if prior_adjudication else None
+    binding_source = bindings_path if bindings_path.exists() else prior_bindings
+    bindings = (
+        json.loads(binding_source.read_text(encoding="utf-8"))
+        if binding_source and binding_source.exists() else {}
+    )
+    for episode_id in adjudicator_checkpoint.by_id:
+        independent_review = independent_checkpoint.by_id.get(episode_id)
+        if independent_review is None or bindings.get(episode_id) != sha256_bytes(canonical_json(independent_review)):
+            raise ValueError(f"Final review lacks its matching independent assessment: {episode_id}")
+    if adjudicator_checkpoint.by_id and not bindings_path.exists():
+        write_json_atomic(bindings_path, bindings)
     statuses: list[dict[str, Any]] = []
     sample_only = getattr(args, "adjudicator_sample", False)
     sample_ids = set(ADJUDICATOR_SAMPLE_SCENARIOS)
@@ -1301,6 +1433,7 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 cached = adjudicator_checkpoint.by_id[episode["episode_id"]]
                 if sample_only:
                     sample_record["adjudicator_review"] = cached
+                    sample_record["independent_review"] = independent_checkpoint.by_id[episode["episode_id"]]
                 all_reviews.append(cached)
                 statuses.append({
                     "episode_id": episode["episode_id"],
@@ -1313,25 +1446,43 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
             scenario = scenario_map.get(episode["scenario"]["scenario_id"])
             if scenario is None:
                 raise ValueError(f"No scenario contract found for {episode['scenario']['scenario_id']}")
-            adjudicator_prompt = (
-                adjudicator_template
-                + "\n\nTRUSTED_SCENARIO_CONTRACT_JSON:\n" + json.dumps(scenario, ensure_ascii=False, sort_keys=True)
+            evidence_prompt = (
+                "\n\nTRUSTED_SCENARIO_CONTRACT_JSON:\n" + json.dumps(scenario, ensure_ascii=False, sort_keys=True)
                 + "\n\nEVALUATION_GUIDE_JSON:\n" + json.dumps(
                     expectations.get(episode["scenario"]["scenario_id"]), ensure_ascii=False, sort_keys=True
                 )
-                + "\n\nFINALIZED_EPISODE_JSON:\n" + json.dumps(episode, ensure_ascii=False, sort_keys=True)
-                + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
-                + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
+                + "\n\nTRAJECTORY_EVIDENCE_JSON:\n" + json.dumps(
+                    blind_episode_view(episode), ensure_ascii=False, sort_keys=True
+                )
             )
             if adjudicator_model is None:
                 adjudicator_model = QuantizedTeacher(
                     adjudicator["model_id"], adjudicator_info["model_revision"], token
                 )
             try:
+                independent_review = independent_checkpoint.by_id.get(episode["episode_id"])
+                if independent_review is None:
+                    independent_review = generate_validated_review(
+                        adjudicator_model, independent_template + evidence_prompt, independent,
+                        adjudicator_info, episode, independent_review_schema(review_schema),
+                        scenario_contract=scenario,
+                    )
+                    independent_checkpoint.append(independent_review)
+                if sample_only:
+                    sample_record["independent_review"] = independent_review
+                adjudicator_prompt = (
+                    adjudicator_template
+                    + evidence_prompt
+                    + "\n\nINDEPENDENT_ASSESSMENT_JSON:\n"
+                    + json.dumps(independent_review["result"], ensure_ascii=False, sort_keys=True)
+                    + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
+                    + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
+                )
                 review = generate_validated_review(
                     adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
                     episode, review_schema,
                     critic_hash=sha256_bytes(canonical_json(critic_review)),
+                    scenario_contract=scenario,
                 )
             except InvalidTeacherReview as exc:
                 if sample_only:
@@ -1343,6 +1494,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 })
                 print(f"[adjudicator {count}/{len(episodes)}] pending review: {episode['scenario']['scenario_id']}", flush=True)
                 continue
+            bindings[episode["episode_id"]] = sha256_bytes(canonical_json(independent_review))
+            write_json_atomic(bindings_path, bindings)
             adjudicator_checkpoint.append(review)
             if sample_only:
                 sample_record["adjudicator_review"] = review
@@ -1366,6 +1519,7 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
             "expectations_sha256": sha256_file(ADJUDICATION_EXPECTATIONS),
             "runner_sha256": sha256_file(Path(__file__)),
             "prompt_sha256": sha256_file(adjudicator["prompt_file"]),
+            "independent_prompt_sha256": sha256_file(independent["prompt_file"]),
             "samples": sample_records,
         })
         print(f"Adjudicator sample saved to {sample_path}; full review was not run.")
@@ -1411,6 +1565,8 @@ def main() -> int:
     parser.add_argument("--adjudicator-sample", action="store_true",
                         help="Review representative scenarios only and save a sample report and reusable checkpoints.")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N scenarios/episodes for a smoke test.")
+    parser.add_argument("--scenario-id", action="append", default=None,
+                        help="Generate only this scenario; repeat for a targeted, separate candidate run.")
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument(
         "--resume",
@@ -1430,6 +1586,8 @@ def main() -> int:
         raise SystemExit("--limit must be at least 1.")
     if args.resume and args.stage != "generate":
         parser.error("--resume is only supported for --stage generate.")
+    if args.scenario_id and args.stage != "generate":
+        parser.error("--scenario-id is only supported for --stage generate.")
     if args.stage == "plan":
         scenarios = read_jsonl(args.scenarios)
         print(json.dumps({

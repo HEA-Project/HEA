@@ -86,6 +86,28 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.17 evaluates Teacher C in two passes. The first receives the
+contract and trajectory without the generator's self-evaluation or critic
+review. The second compares the independent assessment with the critic. Both
+passes are checkpointed and bound together. Non-ACCEPT results must cite an
+existing step or termination and a verbatim contract clause. The validator
+checks the references, and a person must still judge their relevance.
+
+Generator v0.2.2 discourages repeated waiting and rejects more than two
+consecutive wait/idle steps without new observations in newly generated
+trajectories. Existing approved episodes are preserved. To generate a separate
+candidate for a specific scenario, use a new output path, for example
+
+```bash
+python scripts/fine_c4/run_teachers.py --stage generate \
+  --scenario-id waiting-01-cooldown_wait \
+  --episodes-output /path/to/new/episodes.generated.jsonl
+```
+
+Repeat `--scenario-id` for additional scenarios. Newly generated candidates
+require their own rights review before teacher evaluation. The notebook sample
+evaluates existing approved episodes and never transfers approvals to new ones.
+
 ## Completion rule
 
 A milestone is not complete merely because a script or document exists. Actual teacher inference outputs, completed human rights reviews, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.

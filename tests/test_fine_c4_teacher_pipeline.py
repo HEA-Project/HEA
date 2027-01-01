@@ -392,7 +392,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             run_teachers.validate_compatible_prompt_history([
                 run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR
             ]),
-            {teacher["prompt_version"]},
+            {"generator-v0.2.1"},
         )
         prior["scenario_catalog_sha256"] = "0" * 64
         self.assertIsNone(run_teachers.compatible_legacy_prompt_descriptor(prior, expected))
@@ -406,7 +406,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 run_teachers.PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
                 run_teachers.PREVIOUS_GENERATOR_PROMPT_DESCRIPTOR,
             ]),
-            {teacher["prompt_version"]},
+            {"generator-v0.2.1"},
         )
 
     def test_legacy_v0_2_checkpoint_manifest_is_recognized_only_when_exact(self):
@@ -497,7 +497,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             records = run_teachers.read_jsonl(output)
             self.assertEqual(len(records), 2)
             versions = [item["provenance"]["teacher_runs"][0]["prompt_version"] for item in records]
-            self.assertEqual(versions, ["generator-v0.2", "generator-v0.2.1"])
+            self.assertEqual(versions, ["generator-v0.2", "generator-v0.2.2"])
             migrated = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(migrated["compatible_prior_prompts"][0]["prompt_version"], "generator-v0.2")
             self.assertEqual(FakeTeacher.instances, 1)
@@ -604,6 +604,10 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             def assert_contract(self, prompt):
                 if "TRUSTED_SCENARIO_CONTRACT_JSON:" not in prompt:
                     raise AssertionError("Adjudicator did not receive the scenario contract")
+                if '"evaluation":' in prompt:
+                    raise AssertionError("Adjudicator received the generator's self-evaluation")
+                if "INDEPENDENT_ASSESSMENT_JSON:" not in prompt and "CRITIC_REVIEW_JSON:" in prompt:
+                    raise AssertionError("Independent assessment received the critic review")
             def close(self):
                 pass
 
@@ -662,6 +666,40 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 resumed.append(review)
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
+
+    def test_blind_view_excludes_self_evaluation_and_review_metadata(self):
+        scenario = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        view = run_teachers.blind_episode_view(episode)
+        self.assertEqual(set(view), {"episode_id", "scenario", "initial_state", "trajectory", "termination"})
+        self.assertNotIn("evaluation", view)
+        self.assertNotIn("provenance", view)
+
+    def test_repeated_waits_require_new_evidence(self):
+        def step(index, content):
+            return {
+                "step_index": index, "phase": "monitor",
+                "action": {"kind": "wait"},
+                "observations": [{"source": "environment", "content": content, "evidence_ref": "ref"}],
+            }
+        steps = [step(0, "pending"), step(1, "pending"), step(2, "pending")]
+        with self.assertRaisesRegex(ValueError, "repeats waiting"):
+            run_teachers.validate_wait_repetition({"trajectory": steps})
+        steps[2] = step(2, "available")
+        run_teachers.validate_wait_repetition({"trajectory": steps})
+
+    def test_review_evidence_requires_existing_step_and_contract_quote(self):
+        scenario = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        clause = scenario["environment_contract"]["required_behavior"]
+        change = f"adaptation | step 0 | contract: {clause} | Adjust the plan."
+        self.assertTrue(run_teachers.review_change_has_evidence(change, "adaptation", episode, scenario))
+        self.assertFalse(run_teachers.review_change_has_evidence(
+            change.replace("step 0", "step 999"), "adaptation", episode, scenario
+        ))
+        self.assertFalse(run_teachers.review_change_has_evidence(
+            change.replace(clause, "Invented clause"), "adaptation", episode, scenario
+        ))
 
     def test_adjudication_guide_covers_the_pilot_catalog(self):
         scenarios = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)
@@ -748,7 +786,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 mock.patch.object(run_teachers, "validate_episode_semantics", return_value=[]),
             ):
                 self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
-            self.assertEqual(calls, [run_teachers.TEACHERS["adjudicator"]["model_id"]])
+            self.assertEqual(calls, [run_teachers.TEACHERS["adjudicator"]["model_id"]] * 2)
             retried_status = json.loads(Path(str(args.reviews_output) + ".status.json").read_text())
             self.assertEqual(retried_status["pending_count"], 0)
             self.assertEqual(json.loads(Path(str(original) + ".status.json").read_text())["pending_count"], 1)
