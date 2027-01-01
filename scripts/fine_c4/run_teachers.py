@@ -119,6 +119,10 @@ REFERENCE_REVIEW_PREVIOUS_DESCRIPTOR = {
     **CALIBRATION_PREVIOUS_DESCRIPTOR,
     "runner_sha256": "320dd1e871271de5f3e24d9424554d11a7b13f7e2ac4edf5ad887d95a6cfc2d7",
 }
+COMPACT_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **CALIBRATION_PREVIOUS_DESCRIPTOR,
+    "runner_sha256": "d44fc52e11e6fa5f7860a4d9af67444a607b04d5d0e572f2c1ed456e7e3597d1",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -137,6 +141,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR,
     FORMAT_REVIEW_PREVIOUS_DESCRIPTOR,
     REFERENCE_REVIEW_PREVIOUS_DESCRIPTOR,
+    COMPACT_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -146,6 +151,10 @@ class InvalidModelJSON(ValueError):
 
 class InvalidTeacherReview(ValueError):
     """A model result failed validation after bounded repairs."""
+
+
+class PromptBudgetExceeded(InvalidTeacherReview):
+    """The complete prompt cannot fit within the configured input budget."""
 
 TEACHERS = {
     "generator": {
@@ -296,7 +305,7 @@ class QuantizedTeacher:
 
         input_length = int(encoded["input_ids"].shape[-1])
         if input_length > MAX_INPUT_TOKENS:
-            raise RuntimeError(
+            raise PromptBudgetExceeded(
                 f"{self.repo_id} prompt is {input_length} tokens; limit is {MAX_INPUT_TOKENS}. "
                 "No truncation is performed."
             )
@@ -1129,7 +1138,10 @@ def generate_validated_review(
     if referenced:
         catalog = assessment_reference_catalog(episode, scenario_contract)
         result_schema = reference_assessment_schema(result_schema, catalog)
-        prompt += "\n\nASSESSMENT_REFERENCES_JSON:\n" + json.dumps(catalog, ensure_ascii=False)
+        prompt += ("\nEpisode fields ending in _ref refer to E entries below. Append the matching "
+                   "_tail field if present. Independent evidence may also use ref and contract_ref."
+                   "\n\nASSESSMENT_REFERENCES_JSON:\n"
+                   + json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         raw = ""
@@ -1223,6 +1235,25 @@ def generate_validated_review(
                 "rationale": "why this evidence supports the score",
                 "contract_ref": "C reference, required for scores below 3",
             }}
+        if referenced:
+            previous = {}
+            if isinstance(response_result, dict):
+                previous = {key: response_result[key] for key in ("disposition", "scores", "contract_compliance")
+                            if key in response_result}
+                evidence = response_result.get("score_evidence", {})
+                if isinstance(evidence, dict):
+                    previous["score_evidence"] = {
+                        name: {key: item[key] for key in ("ref", "contract_ref") if key in item}
+                        for name, item in evidence.items() if isinstance(item, dict)
+                    }
+            brief_errors = [error[:180] for error in errors[:8]]
+            request = (
+                prompt + f"\nREPAIR {attempt + 1}: Return a complete corrected JSON result. "
+                + "Keep judgments unless evidence warrants a change. Use existing E/C IDs only.\n"
+                + "PREVIOUS_FIELDS: " + json.dumps(previous, ensure_ascii=False) + "\n"
+                + "ERRORS: " + json.dumps(brief_errors, ensure_ascii=False) + "\n"
+            )
+            continue
         request = (
             prompt
             + f"\n\nREPAIR {attempt + 1}: Return a complete replacement result object. "
@@ -1267,6 +1298,51 @@ def assessment_reference_catalog(
             if len(text) >= 8:
                 contracts[f"C{len(contracts)}"] = text[:400]
     return {"evidence": evidence, "contracts": contracts}
+
+
+def compact_assessment_episode(episode: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    """Refer to catalog text once while retaining the episode's other fields."""
+    compact = copy.deepcopy(blind_episode_view(episode))
+
+    def replace_text(container: dict[str, Any], key: str, location: str) -> None:
+        text = container.get(key)
+        if not isinstance(text, str) or len(text) < 8:
+            return
+        for ref, item in catalog["evidence"].items():
+            if item["location"] == location and item["quote"] == text[:240]:
+                del container[key]
+                container[key + "_ref"] = ref
+                if len(text) > 240:
+                    container[key + "_tail"] = text[240:]
+                return
+
+    for step in compact["trajectory"]:
+        location = f"step {step['step_index']}"
+        for observation in step.get("observations", []):
+            replace_text(observation, "content", location)
+        replace_text(step.get("decision", {}), "decision_summary", location)
+        replace_text(step.get("outcome", {}), "summary", location)
+    replace_text(compact["termination"], "summary", "termination")
+    return compact
+
+
+def compact_independent_assessment(assessment: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    """Represent the independent pass with the same source references."""
+    compact = copy.deepcopy(assessment)
+    for dimension, item in compact["score_evidence"].items():
+        ref = next((key for key, value in catalog["evidence"].items()
+                    if value["location"] == item["location"] and value["quote"] == item["quote"]), None)
+        if ref is None:
+            raise ValueError(f"Independent evidence is absent from the catalog: {dimension}")
+        entry = {"ref": ref, "rationale": item["rationale"]}
+        if "contract_clause" in item:
+            contract_ref = next((key for key, value in catalog["contracts"].items()
+                                 if value == item["contract_clause"]), None)
+            if contract_ref is None:
+                raise ValueError(f"Independent contract evidence is absent from the catalog: {dimension}")
+            entry["contract_ref"] = contract_ref
+        compact["score_evidence"][dimension] = entry
+    return compact
 
 
 def reference_assessment_schema(base: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
@@ -1806,13 +1882,14 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
             scenario = scenario_map.get(episode["scenario"]["scenario_id"])
             if scenario is None:
                 raise ValueError(f"No scenario contract found for {episode['scenario']['scenario_id']}")
+            catalog = assessment_reference_catalog(episode, scenario)
             evidence_prompt = (
                 "\n\nTRUSTED_SCENARIO_CONTRACT_JSON:\n" + json.dumps(scenario, ensure_ascii=False, sort_keys=True)
                 + "\n\nEVALUATION_GUIDE_JSON:\n" + json.dumps(
                     expectations.get(episode["scenario"]["scenario_id"]), ensure_ascii=False, sort_keys=True
                 )
                 + "\n\nTRAJECTORY_EVIDENCE_JSON:\n" + json.dumps(
-                    blind_episode_view(episode), ensure_ascii=False, sort_keys=True
+                    compact_assessment_episode(episode, catalog), ensure_ascii=False, separators=(",", ":")
                 )
             )
             if adjudicator_model is None:
@@ -1836,8 +1913,12 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                     adjudicator_template
                     + evidence_prompt
                     + "\n\nINDEPENDENT_ASSESSMENT_JSON:\n"
-                    + json.dumps(load_assessment_evidence(audit_path, independent_review), ensure_ascii=False, sort_keys=True)
-                    + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
+                    + json.dumps(compact_independent_assessment(
+                        load_assessment_evidence(audit_path, independent_review), catalog
+                    ), ensure_ascii=False, separators=(",", ":"))
+                    + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(
+                        critic_review["result"], ensure_ascii=False, separators=(",", ":")
+                    )
                     + "\n\nReturn exactly one JSON object in the structured assessment format described above.\n"
                 )
                 review = generate_validated_review(

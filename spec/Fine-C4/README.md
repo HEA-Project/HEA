@@ -86,6 +86,13 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.23 compacts repeated Teacher C context and repair prompts.
+The original trajectory text remains available through the reference catalog,
+including any text beyond the quoted excerpt. Independent assessments and
+critic findings are passed without duplicate provenance. Existing v0.8
+checkpoints remain compatible. Oversized prompts are marked pending without
+discarding saved reviews.
+
 Revision 1.33.22 uses Teacher C v0.8 with references to original text.
 The runner presents stable E references for trajectory excerpts and C references
 for contract excerpts. Teacher C selects references and explains their relevance.

@@ -898,6 +898,24 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         self.assertEqual(review["result"]["scores"]["adaptation"], 3)
         self.assertIn("ACCEPT requires", model.prompts[1])
 
+    def test_compact_context_preserves_source_text_and_assessment(self):
+        scenario = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        episode["trajectory"][0]["observations"][0]["content"] = "Original observation. " * 30
+        catalog = run_teachers.assessment_reference_catalog(episode, scenario)
+        compact = run_teachers.compact_assessment_episode(episode, catalog)
+        observation = compact["trajectory"][0]["observations"][0]
+        quote = catalog["evidence"][observation["content_ref"]]["quote"]
+        self.assertEqual(quote + observation["content_tail"],
+                         episode["trajectory"][0]["observations"][0]["content"])
+        ref = next(iter(catalog["evidence"]))
+        assessment = {"score_evidence": {"adaptation": {
+            **catalog["evidence"][ref], "rationale": "The observation supports the decision.",
+            "contract_clause": catalog["contracts"]["C0"],
+        }}}
+        reduced = run_teachers.compact_independent_assessment(assessment, catalog)
+        self.assertEqual(run_teachers.expand_assessment_references(reduced, catalog), assessment)
+
     def test_reference_catalog_expands_only_original_text(self):
         episode = {"trajectory": [{"step_index": 0, "observations": [{"content": "Four notes exist."}],
                                    "decision": {"decision_summary": "Wait for authorization."},
