@@ -63,6 +63,10 @@ REVIEW_REPAIR_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "33821468e3358b19821a5328dfa3694bbacd18d45fae60cc95f8c67396870dcb",
 }
+CATEGORY_REPAIR_GENERATOR_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "1becea22865d5ade51807c5cfcd92ec88ae00198ec11ee517d1ec7aa2379aa36",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -70,6 +74,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
     SCORE_REPAIR_GENERATOR_DESCRIPTOR,
     REVIEW_REPAIR_GENERATOR_DESCRIPTOR,
+    CATEGORY_REPAIR_GENERATOR_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -921,21 +926,34 @@ def make_review(
     return review
 
 
-def normalize_critic_category(result: dict[str, Any]) -> dict[str, Any]:
-    """Preserve authorization findings under the schema's catch-all category."""
+def normalize_critic_category(
+    result: dict[str, Any], result_schema: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep unfamiliar category labels in the description under 'other'."""
     findings = result.get("findings")
     if not isinstance(findings, list):
         return result
+    category_schema = result_schema["properties"]["findings"]["items"]["properties"]["category"]
+    allowed = category_schema["enum"]
     updated = []
     changed = False
     for finding in findings:
-        if isinstance(finding, dict) and finding.get("category") == "missing_authorization":
-            updated.append({**finding, "category": "other"})
-            changed = True
-        else:
-            updated.append(finding)
+        if isinstance(finding, dict):
+            category = finding.get("category")
+            description = finding.get("description")
+            if (
+                "other" in allowed and isinstance(category, str) and category
+                and len(category) <= 128 and category not in allowed
+                and isinstance(description, str) and description
+            ):
+                annotated = f"Original category: {category}. {description}"
+                if len(annotated) <= 1000:
+                    updated.append({**finding, "category": "other", "description": annotated})
+                    print(f"Normalized critic category {category!r} to other.", flush=True)
+                    changed = True
+                    continue
+        updated.append(finding)
     if changed:
-        print("Normalized critic category missing_authorization to other.", flush=True)
         return {**result, "findings": updated}
     return result
 
@@ -959,7 +977,7 @@ def generate_validated_review(
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         parsed, raw = model.generate(request, teacher["max_new_tokens"])
         if teacher["role"] == "critic":
-            parsed = normalize_critic_category(parsed)
+            parsed = normalize_critic_category(parsed, result_schema)
         errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
         if not errors:
             review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)

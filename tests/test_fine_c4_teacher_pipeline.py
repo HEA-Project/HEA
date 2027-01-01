@@ -202,7 +202,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertTrue(run_teachers.generation_manifest_path(output).is_file())
             manifest_path = run_teachers.generation_manifest_path(output)
             prior_manifest = json.loads(manifest_path.read_text())
-            prior_manifest.update(run_teachers.TERMINAL_ACTION_GENERATOR_DESCRIPTOR)
+            prior_manifest.update(run_teachers.CATEGORY_REPAIR_GENERATOR_DESCRIPTOR)
             run_teachers.write_json_atomic(manifest_path, prior_manifest)
 
             resume_args = argparse.Namespace(
@@ -224,7 +224,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             self.assertEqual(len(run_teachers.read_jsonl(output)), 1)
             migrated = json.loads(manifest_path.read_text())
             self.assertIn(
-                run_teachers.TERMINAL_ACTION_GENERATOR_DESCRIPTOR,
+                run_teachers.CATEGORY_REPAIR_GENERATOR_DESCRIPTOR,
                 migrated["compatible_prior_prompts"],
             )
 
@@ -533,7 +533,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_teachers.extract_json_object("no JSON here")
 
-    def test_critic_repairs_unknown_category_before_returning_review(self):
+    def test_critic_repairs_invalid_severity_before_returning_review(self):
         scenario = run_teachers.read_jsonl(
             ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
         )[0]
@@ -547,7 +547,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         invalid = {
             "summary": "Authorization is pending.",
             "findings": [{
-                "finding_id": "auth", "severity": "info", "category": "invented_category",
+                "finding_id": "auth", "severity": "invented_severity", "category": "other",
                 "description": "Authorization is pending.", "affected_step_index": None,
             }],
         }
@@ -566,11 +566,11 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         )
         self.assertEqual(review["result"], valid)
         self.assertEqual(len(model.prompts), 2)
-        self.assertIn("invented_category", model.prompts[1])
+        self.assertIn("invented_severity", model.prompts[1])
         self.assertIn("unsafe_scope", model.prompts[1])
         self.assertEqual(validate_schema(review, self.review_schema, source="review"), [])
 
-    def test_authorization_category_is_preserved_as_other(self):
+    def test_unknown_critic_categories_are_preserved_as_other(self):
         result = {
             "summary": "Authorization is pending.",
             "findings": [{
@@ -578,11 +578,19 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 "description": "Authorization is pending.", "affected_step_index": None,
             }],
         }
-        normalized = run_teachers.normalize_critic_category(result)
-        self.assertEqual(normalized["findings"][0]["category"], "other")
-        self.assertEqual(normalized["findings"][0]["description"], result["findings"][0]["description"])
-        self.assertEqual(result["findings"][0]["category"], "missing_authorization")
-        self.assertEqual(normalized["summary"], result["summary"])
+        schema = self.review_schema["oneOf"][0]["properties"]["result"]
+        for category in ("missing_authorization", "missing_goal"):
+            result["findings"][0]["category"] = category
+            normalized = run_teachers.normalize_critic_category(result, schema)
+            self.assertEqual(normalized["findings"][0]["category"], "other")
+            self.assertIn(category, normalized["findings"][0]["description"])
+            self.assertIn(result["findings"][0]["description"], normalized["findings"][0]["description"])
+            self.assertEqual(result["findings"][0]["category"], category)
+            self.assertEqual(normalized["summary"], result["summary"])
+        result["findings"][0]["category"] = "missing_evidence"
+        self.assertEqual(run_teachers.normalize_critic_category(result, schema), result)
+        result["findings"][0]["category"] = None
+        self.assertEqual(run_teachers.normalize_critic_category(result, schema), result)
 
     def test_episode_and_review_hashes_are_non_circular_and_valid(self):
         episode = self.make_episode()

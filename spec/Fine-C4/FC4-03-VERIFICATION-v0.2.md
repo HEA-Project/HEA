@@ -137,3 +137,15 @@ finding description and severity. It logs the normalization and hashes the
 normalized result. Other unknown categories still require repair.
 The exact 1.33.9 generator runner descriptor is accepted for checkpoint migration.
 Live Colab review remains unverified.
+
+## FC4-03 1.33.11 — extensible critic category normalization
+
+Unknown critic category strings such as `missing_goal` are stored as `other`,
+with the original category prefixed to the finding description. Normalization
+only applies when the original label and resulting description fit the schema
+limits. Other invalid fields still require repair. The normalized result is
+validated and hashed before use.
+
+The exact 1.33.10 generator runner descriptor is accepted for checkpoint
+migration when the remaining manifest fields match. Live Colab review remains
+unverified.

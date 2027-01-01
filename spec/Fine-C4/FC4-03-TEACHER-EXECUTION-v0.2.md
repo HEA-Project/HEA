@@ -251,3 +251,8 @@ For a repeated `missing_authorization` critic category, use
 `FC4-03-Teachers-T4-v1.33.10.ipynb` with
 `HEA-Colab-FC4-03-v1.33.10.zip`. Keep the existing candidates, rights decisions
 and manifests in Drive.
+
+For a repeated unknown critic category such as `missing_goal`, use
+`FC4-03-Teachers-T4-v1.33.11.ipynb` with
+`HEA-Colab-FC4-03-v1.33.11.zip`. Keep the existing candidates, rights decisions
+and manifests in Drive.
