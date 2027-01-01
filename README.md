@@ -49,15 +49,11 @@ Start a local llama.cpp server at the loopback address configured in `config/hea
 hea-runtime --config config/hea.toml
 ```
 
-Chat commands: `/clear`, `/efes on`, `/efes off`, `/exit`.
+Chat commands: `/clear`, `/exit`.
 
-Enable EFES presentation modulation at startup:
-
-```bash
-hea-runtime --config config/hea.toml --efes-style
-```
-
-The default is OFF. EFES style changes presentation instructions only.
+EFES maintains numerical affect state independently of chat. No EFES behavior
+instructions are added to language-model requests. Avatar expressions can be
+mapped from an explicit EFES snapshot. TTS currently receives text only.
 
 ## EFES demonstration
 
@@ -65,7 +61,8 @@ The default is OFF. EFES style changes presentation instructions only.
 hea-efes-demo
 ```
 
-The deterministic demonstration prints a synthetic event, appraisal, affect state, derived style, model instruction and response preview. It uses synthetic objective inputs and a template preview: it does **not** call an LLM or infer a person's emotional state.
+The demo prints a synthetic appraisal, numerical state and avatar parameters.
+It does not call a language model, synthesize speech or render an avatar.
 
 ## Tests and continuous integration
 

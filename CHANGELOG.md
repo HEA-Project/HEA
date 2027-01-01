@@ -1,5 +1,8 @@
 # HEA change log
 
+## Unreleased
+- Removed EFES chat-style prompt injection and its CLI toggles. EFES state remains available for numerical avatar mapping; TTS has no affect modulation yet.
+
 ## 1.33.1 — Fine-C4 Teacher A enum disambiguation and resumable repair
 - Split the top-level `termination.reason` enum from per-step `decision.reason_codes` in a versioned Teacher A prompt v0.2.1; `goal_progress` is explicitly prohibited as a termination reason.
 - Added one bounded candidate repair attempt when schema or semantic validation rejects a generated object; validation remains strict and invalid candidates are never checkpointed.

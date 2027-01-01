@@ -29,10 +29,6 @@ def _parser() -> argparse.ArgumentParser:
         "--use-memory", action="store_true",
         help="Explicitly include eligible memory references in prompts (disabled by default)",
     )
-    parser.add_argument(
-        "--efes-style", action="store_true",
-        help="Enable EFES presentation-only modulation for chat (default: off)",
-    )
     return parser
 
 
@@ -94,10 +90,8 @@ async def _run(args: argparse.Namespace) -> int:
             close_memory_on_stop=memory is not None,
         )
         await runtime.start()
-        runtime.set_efes_chat_style(args.efes_style)
         session = runtime.new_chat_session()
-        print("HEA local runtime ready. Commands: /clear, /efes on, /efes off, /exit.")
-        print(f"EFES chat style: {'ON' if args.efes_style else 'OFF'} (presentation only).")
+        print("HEA local runtime ready. Commands: /clear, /exit.")
         while True:
             try:
                 user_text = await _read_console_line("You> ")
@@ -113,9 +107,7 @@ async def _run(args: argparse.Namespace) -> int:
                 print("Session history cleared.")
                 continue
             if command in {"/efes on", "/efes off"}:
-                enabled = command.endswith("on")
-                runtime.set_efes_chat_style(enabled)
-                print(f"EFES chat style: {'ON' if enabled else 'OFF'} (presentation only).")
+                print("EFES chat style has been removed.")
                 continue
             try:
                 reply = await runtime.send_text(session, user_text, use_memory=args.use_memory)

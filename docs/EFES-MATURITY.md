@@ -9,8 +9,9 @@ Presence in the repository does not imply production readiness or runtime integr
 | Component | Maturity | Current use |
 |---|---|---|
 | `hea.efes.engine` (`AffectEngine`, `AppraisalInput`, `AffectSnapshot`) | Integrated | HEARuntime owns one affect engine; callers submit explicit appraisal data through `update_affect()`. |
-| `hea.chat.affective_style` | Integrated (opt-in) | Read-only projection of the current affect vector into bounded chat presentation instructions. |
-| Chat engine | Integrated | Consumes style instructions only when explicitly enabled. |
+| Chat engine | Independent | No EFES state or behavior instructions are included in model requests. |
+| Avatar expression mapper | Implemented | Maps explicit EFES snapshots to numerical blend shapes and pose. |
+| Speech synthesis | Text only | EFES prosody is not integrated. |
 | Encrypted EFES affect persistence | Implemented, opt-in | Stores numerical snapshots through the existing encrypted-memory adapter when configured. |
 
 ## Implemented but experimental / not automatically composed into default chat

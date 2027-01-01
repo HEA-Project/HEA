@@ -100,31 +100,25 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.state, RuntimeState.STOPPED)
         await runtime.stop()
 
-    async def test_efes_chat_style_uses_runtime_affect_snapshot_when_enabled(self):
+    async def test_efes_state_does_not_change_model_requests(self):
         class CaptureBackend:
             def __init__(self):
                 self.requests = []
             async def generate(self, request):
                 self.requests.append(request)
-                return GenerationResult("style-aware response", "capture", TokenUsage())
+                return GenerationResult("response", "capture", TokenUsage())
 
         backend = CaptureBackend()
         runtime = HEARuntime(config_without_audit(), llm_backend=backend)
         await runtime.start()
-        session = runtime.new_chat_session()
-        runtime.set_efes_chat_style(True)
+        await runtime.send_text(runtime.new_chat_session(), "Explain this", use_memory=False)
         await runtime.update_affect(AppraisalInput(
             event_id="runtime-style-test", source="test.objective_metadata",
             relevance=0.1, novelty=0.1, goal_congruence=-0.8,
             controllability=0.2, certainty=0.9, prediction_error=-0.5,
         ), elapsed_seconds=8.0)
-        await runtime.send_text(session, "Explain this", use_memory=False)
-        system_message = backend.requests[-1].messages[0]
-        self.assertIn("PRESENTATION STYLE ONLY", system_message.content)
-        self.assertIn("detail=expanded", system_message.content)
-        runtime.set_efes_chat_style(False)
-        await runtime.send_text(session, "Explain this again", use_memory=False)
-        self.assertNotIn("PRESENTATION STYLE ONLY", backend.requests[-1].messages[0].content)
+        await runtime.send_text(runtime.new_chat_session(), "Explain this", use_memory=False)
+        self.assertEqual(backend.requests[0].messages, backend.requests[1].messages)
         await runtime.stop()
 
     async def test_start_is_idempotent_but_runtime_cannot_restart_after_stop(self):

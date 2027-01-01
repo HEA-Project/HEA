@@ -14,8 +14,6 @@ from typing import Sequence
 from uuid import uuid4
 
 from hea.llm import ChatMessage, GenerationRequest, GenerationResult, LLMService, TokenUsage
-from hea.efes.engine import AffectVector
-from .affective_style import AffectiveStyleAdapter
 from hea.memory import EncryptedMemoryStore, MemoryRecord
 
 
@@ -207,8 +205,6 @@ class ChatEngine:
         *,
         memory: EncryptedMemoryStore | None = None,
         settings: ChatSettings | None = None,
-        affect_provider=None,
-        efes_style_enabled: bool = False,
     ) -> None:
         if not isinstance(llm, LLMService):
             raise TypeError("llm must be an LLMService")
@@ -216,24 +212,7 @@ class ChatEngine:
             raise TypeError("memory must be an EncryptedMemoryStore or None")
         self._llm = llm
         self._memory = memory
-        if affect_provider is not None and not callable(affect_provider):
-            raise TypeError("affect_provider must be callable or None")
-        if not isinstance(efes_style_enabled, bool):
-            raise TypeError("efes_style_enabled must be a boolean")
-        self._affect_provider = affect_provider
-        self._efes_style_enabled = efes_style_enabled
-        self._style_adapter = AffectiveStyleAdapter()
         self.settings = settings or ChatSettings()
-
-    @property
-    def efes_style_enabled(self) -> bool:
-        return self._efes_style_enabled
-
-    def set_efes_style_enabled(self, enabled: bool) -> None:
-        """Enable/disable presentation modulation; this cannot change permissions."""
-        if not isinstance(enabled, bool):
-            raise TypeError("enabled must be a boolean")
-        self._efes_style_enabled = enabled
 
     def new_session(self) -> ChatSession:
         return ChatSession()
@@ -267,13 +246,7 @@ class ChatEngine:
             memory_context = _memory_context(memory_records, self.settings.memory_context_chars)
             history = list(session._messages[-self.settings.max_history_messages:]) if self.settings.max_history_messages else []
             current_user = ChatTurn("user", user_text)
-            style_instruction = None
-            if self._efes_style_enabled and self._affect_provider is not None:
-                affect_state = self._affect_provider()
-                if not isinstance(affect_state, AffectVector):
-                    raise ChatError("EFES affect provider returned an invalid state")
-                style_instruction = self._style_adapter.adapt(affect_state).to_instruction()
-            messages = self._build_request_messages(history, current_user, memory_context, style_instruction)
+            messages = self._build_request_messages(history, current_user, memory_context)
             request = GenerationRequest(
                 messages=tuple(messages),
                 max_tokens=self.settings.max_tokens,
@@ -305,11 +278,8 @@ class ChatEngine:
         history: Sequence[ChatTurn],
         current_user: ChatTurn,
         memory_context: str | None,
-        style_instruction: str | None = None,
     ) -> list[ChatMessage]:
         system_content = _SYSTEM_PROMPT
-        if style_instruction is not None:
-            system_content += "\n\n" + style_instruction
         base = [ChatMessage("system", system_content)]
         user_content = current_user.content
         if memory_context is not None:

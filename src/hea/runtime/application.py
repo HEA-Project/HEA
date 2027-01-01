@@ -277,7 +277,6 @@ class HEARuntime:
                 self.llm_service,
                 memory=memory,
                 settings=chat_settings,
-                affect_provider=lambda: self.efes_engine.snapshot.vector,
             )
             if self.llm_service is not None else None
         )
@@ -540,12 +539,6 @@ class HEARuntime:
         if self.chat_engine is None:
             raise RuntimeErrorHEA("Text chat is unavailable: no LLM backend was configured")
         return self.chat_engine.new_session()
-
-    def set_efes_chat_style(self, enabled: bool) -> None:
-        """Toggle EFES presentation modulation for chat; never affects authorization."""
-        if self.chat_engine is None:
-            raise RuntimeErrorHEA("Text chat is unavailable: no LLM backend was configured")
-        self.chat_engine.set_efes_style_enabled(enabled)
 
     async def send_text(self, session: ChatSession, text: str, *, use_memory: bool = False) -> ChatReply:
         self._require_running()
