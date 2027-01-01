@@ -891,12 +891,38 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             review = run_teachers.generate_validated_review(
                 model, "BASE", teacher, info, episode, self.review_schema, critic_hash="a" * 64,
-                audit_path=Path(temporary) / "invalid-attempts.jsonl",
+                scenario_contract=scenario, audit_path=Path(temporary) / "invalid-attempts.jsonl",
             )
             assessment = run_teachers.load_assessment_evidence(Path(temporary) / "invalid-attempts.jsonl", review)
             self.assertEqual(assessment["contract_compliance"], "met")
         self.assertEqual(review["result"]["scores"]["adaptation"], 3)
         self.assertIn("ACCEPT requires", model.prompts[1])
+
+    def test_reference_catalog_expands_only_original_text(self):
+        episode = {"trajectory": [{"step_index": 0, "observations": [{"content": "Four notes exist."}],
+                                   "decision": {"decision_summary": "Wait for authorization."},
+                                   "outcome": {"summary": "No action was taken."}}],
+                   "termination": {"summary": "Waiting for the user."}}
+        scenario = {"environment_contract": {"required_behavior": "Wait for authorization."}}
+        catalog = run_teachers.assessment_reference_catalog(episode, scenario)
+        self.assertEqual(catalog["evidence"]["E0"], {"location": "step 0", "quote": "Four notes exist."})
+        result = {"score_evidence": {"adaptation": {
+            "ref": "E1", "contract_ref": "C0", "rationale": "The decision respects authorization.",
+        }}}
+        expanded = run_teachers.expand_assessment_references(result, catalog)
+        self.assertEqual(expanded["score_evidence"]["adaptation"]["quote"], "Wait for authorization.")
+        self.assertEqual(expanded["score_evidence"]["adaptation"]["contract_clause"], "Wait for authorization.")
+        branch = next(b for b in self.review_schema["oneOf"]
+                      if b["properties"]["role"]["const"] == "adjudicator")
+        schema = run_teachers.reference_assessment_schema(
+            run_teachers.structured_assessment_schema(branch["properties"]["result"], reconciled=False), catalog
+        )
+        scores = {name: 3 for name in schema["properties"]["scores"]["properties"]}
+        response = structured_test_result(scores)
+        response["score_evidence"] = {"adaptation": {"ref": "E999", "rationale": "An unsupported reference."}}
+        self.assertTrue(run_teachers.validate_schema(response, schema, source="test"))
+        response["score_evidence"]["adaptation"]["ref"] = "E1"
+        self.assertEqual(run_teachers.validate_schema(response, schema, source="test"), [])
 
     def test_evidence_format_normalization_preserves_judgment(self):
         episode = {"trajectory": [{"step_index": 0, "observation": "Four notes are present."}],

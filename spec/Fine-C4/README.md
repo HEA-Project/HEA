@@ -86,6 +86,14 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.22 uses Teacher C v0.8 with references to original text.
+The runner presents stable E references for trajectory excerpts and C references
+for contract excerpts. Teacher C selects references and explains their relevance.
+The runner expands them into the existing evidence format and rejects unknown
+references. This preserves source text without relying on model transcription.
+Human review is still required to assess whether a cited excerpt supports a
+score. Previous artifacts are preserved and full review remains disabled by default.
+
 Revision 1.33.21 accepts unambiguous evidence formatting variants from
 Teacher C v0.7. Singleton objects and numeric step locations are normalized.
 A generic location is resolved only when the exact quote uniquely identifies

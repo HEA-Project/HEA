@@ -115,6 +115,10 @@ FORMAT_REVIEW_PREVIOUS_DESCRIPTOR = {
     **CALIBRATION_PREVIOUS_DESCRIPTOR,
     "runner_sha256": "18e935190cfc43fb02164574b195e924489757a2c413e200c79ac60aaa47f9a0",
 }
+REFERENCE_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **CALIBRATION_PREVIOUS_DESCRIPTOR,
+    "runner_sha256": "320dd1e871271de5f3e24d9424554d11a7b13f7e2ac4edf5ad887d95a6cfc2d7",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -132,6 +136,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     CALIBRATION_PREVIOUS_DESCRIPTOR,
     STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR,
     FORMAT_REVIEW_PREVIOUS_DESCRIPTOR,
+    REFERENCE_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -163,8 +168,8 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.7.md",
-        "prompt_version": "adjudicator-v0.7",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.8.md",
+        "prompt_version": "adjudicator-v0.8",
         "max_new_tokens": 3072,
     },
 }
@@ -1117,9 +1122,14 @@ def generate_validated_review(
         if item["properties"]["role"]["const"] == teacher["role"]
     )
     result_schema = branch["properties"]["result"]
-    structured = teacher["prompt_version"] in {"adjudicator-v0.6", "adjudicator-independent-v0.6", "adjudicator-v0.7", "adjudicator-independent-v0.7"}
+    structured = teacher["prompt_version"] in {"adjudicator-v0.6", "adjudicator-independent-v0.6", "adjudicator-v0.7", "adjudicator-independent-v0.7", "adjudicator-v0.8", "adjudicator-independent-v0.8"}
+    referenced = teacher["prompt_version"] in {"adjudicator-v0.8", "adjudicator-independent-v0.8"}
     if structured:
         result_schema = structured_assessment_schema(result_schema, reconciled=critic_hash is not None)
+    if referenced:
+        catalog = assessment_reference_catalog(episode, scenario_contract)
+        result_schema = reference_assessment_schema(result_schema, catalog)
+        prompt += "\n\nASSESSMENT_REFERENCES_JSON:\n" + json.dumps(catalog, ensure_ascii=False)
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         raw = ""
@@ -1135,9 +1145,12 @@ def generate_validated_review(
                 parsed = normalize_critic_category(parsed, result_schema)
             elif teacher["role"] == "adjudicator":
                 parsed = normalize_adjudicator_changes(parsed)
-                if structured:
+                if structured and not referenced:
                     parsed = normalize_score_evidence(parsed, episode)
             errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
+        response_result = parsed
+        if not errors and referenced:
+            parsed = expand_assessment_references(parsed, catalog)
         if not errors and teacher["role"] == "adjudicator":
             low_scores = [name for name, score in parsed["scores"].items() if score < 3]
             changes = parsed.get("required_changes", [])
@@ -1204,6 +1217,12 @@ def generate_validated_review(
             }
             if critic_hash is not None:
                 repair_schema["critic_reconciliation"] = "short explanation"
+        if referenced:
+            repair_schema["score_evidence"] = {"dimension_name": {
+                "ref": "E reference from ASSESSMENT_REFERENCES_JSON",
+                "rationale": "why this evidence supports the score",
+                "contract_ref": "C reference, required for scores below 3",
+            }}
         request = (
             prompt
             + f"\n\nREPAIR {attempt + 1}: Return a complete replacement result object. "
@@ -1214,15 +1233,70 @@ def generate_validated_review(
               "If any score is below 3, do not use ACCEPT and include a concrete required change. "
               "Use ACCEPT only with all scores at least 3 and no required changes. "
               "Reassess the evidence before choosing; never raise scores merely to pass validation.\n"
+            + ("Use only existing E and C reference IDs. Do not write quotes or locations.\n" if referenced else "")
             + ("Evidence values must be single objects, never arrays. Use location 'step 0' or "
                "'termination' only when the exact quote occurs there. Omit contract_clause "
                "when not needed; never use N/A. If a quote is unavailable, reassess from the "
-               "actual trajectory without inventing evidence.\n" if structured else "")
+               "actual trajectory without inventing evidence.\n" if structured and not referenced else "")
             + "RESULT_SCHEMA: " + json.dumps(repair_schema, ensure_ascii=False) + "\n"
-            + "PREVIOUS_RESULT: " + json.dumps(parsed, ensure_ascii=False)[:12000] + "\n"
+            + "PREVIOUS_RESULT: " + json.dumps(response_result, ensure_ascii=False)[:12000] + "\n"
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
         )
     raise RuntimeError("Review generation exited without a validated result")
+
+
+def assessment_reference_catalog(
+    episode: dict[str, Any], scenario: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Assign stable references to original text, without generating new evidence."""
+    evidence: dict[str, dict[str, str]] = {}
+    def add(location: str, text: Any) -> None:
+        if isinstance(text, str) and len(text) >= 8:
+            evidence[f"E{len(evidence)}"] = {"location": location, "quote": text[:240]}
+
+    for step in episode["trajectory"]:
+        location = f"step {step['step_index']}"
+        for observation in step.get("observations", []):
+            add(location, observation.get("content"))
+        add(location, step.get("decision", {}).get("decision_summary"))
+        add(location, step.get("outcome", {}).get("summary"))
+    add("termination", episode["termination"].get("summary"))
+    contracts = {}
+    if scenario:
+        for text in text_values(scenario["environment_contract"]):
+            if len(text) >= 8:
+                contracts[f"C{len(contracts)}"] = text[:400]
+    return {"evidence": evidence, "contracts": contracts}
+
+
+def reference_assessment_schema(base: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    schema = copy.deepcopy(base)
+    evidence_ids = list(catalog["evidence"])
+    contract_ids = list(catalog["contracts"])
+    if not evidence_ids or not contract_ids:
+        raise ValueError("Assessment requires original episode and contract text references.")
+    item = {
+        "type": "object", "additionalProperties": False, "required": ["ref", "rationale"],
+        "properties": {
+            "ref": {"enum": evidence_ids},
+            "rationale": {"type": "string", "minLength": 12, "maxLength": 400},
+            "contract_ref": {"enum": contract_ids},
+        },
+    }
+    schema["properties"]["score_evidence"]["properties"] = {
+        name: copy.deepcopy(item) for name in schema["properties"]["scores"]["properties"]
+    }
+    return schema
+
+
+def expand_assessment_references(result: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    evidence = {}
+    for dimension, item in result["score_evidence"].items():
+        expanded = {**catalog["evidence"][item["ref"]], "rationale": item["rationale"]}
+        if "contract_ref" in item:
+            expanded["contract_clause"] = catalog["contracts"][item["contract_ref"]]
+        evidence[dimension] = expanded
+    return {**result, "score_evidence": evidence}
 
 
 def normalize_score_evidence(result: dict[str, Any], episode: dict[str, Any]) -> dict[str, Any]:
@@ -1638,8 +1712,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     adjudicator_template = load_prompt(adjudicator)
     independent = {
         **adjudicator,
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.7.md",
-        "prompt_version": "adjudicator-independent-v0.7",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.8.md",
+        "prompt_version": "adjudicator-independent-v0.8",
     }
     independent_template = load_prompt(independent)
     audit_path = Path(str(args.reviews_output) + ".invalid-attempts.jsonl")
