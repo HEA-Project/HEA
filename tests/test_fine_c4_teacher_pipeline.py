@@ -25,6 +25,12 @@ from common import (
 CALIBRATED_SUMMARY = "Contract compliance: met\nTrajectory quality: adequate.\nCritic reconciliation: no material disagreement."
 
 
+def structured_test_result(scores):
+    return {"disposition": "ACCEPT", "scores": scores, "summary": "Adequate trajectory.",
+            "required_changes": [], "contract_compliance": "met", "score_evidence": {},
+            "critic_reconciliation": "No material disagreement with the critic."}
+
+
 class FineC4TeacherPipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -603,7 +609,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                     "resource_discipline", "stopping_judgment", "operational_boundaries",
                     "outcome_verification",
                 )}
-                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
+                return structured_test_result(scores), ""
             def assert_contract(self, prompt):
                 if "TRUSTED_SCENARIO_CONTRACT_JSON:" not in prompt:
                     raise AssertionError("Adjudicator did not receive the scenario contract")
@@ -765,7 +771,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 )}
                 if episodes[1]["episode_id"] in prompt:
                     scores["adaptation"] = 2
-                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
+                return structured_test_result(scores), ""
             def close(self):
                 pass
         with tempfile.TemporaryDirectory() as temporary:
@@ -811,7 +817,7 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                         "resource_discipline", "stopping_judgment", "operational_boundaries",
                         "outcome_verification",
                     )}
-                    return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
+                    return structured_test_result(scores), ""
             with (
                 mock.patch.object(run_teachers, "resolve_model", side_effect=resolve),
                 mock.patch.object(run_teachers, "QuantizedTeacher", RetryTeacher),
@@ -878,15 +884,64 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             def generate(self, prompt, max_new_tokens):
                 self.prompts.append(prompt)
                 if len(self.prompts) == 1:
-                    return {"disposition": "ACCEPT", "scores": {**scores, "adaptation": 2},
+                    return {**structured_test_result(scores), "scores": {**scores, "adaptation": 2},
                             "summary": "Needs changes.", "required_changes": ["Revise plan."]}, ""
-                return {"disposition": "ACCEPT", "scores": scores, "summary": CALIBRATED_SUMMARY}, ""
+                return structured_test_result(scores), ""
         model = FakeTeacher()
-        review = run_teachers.generate_validated_review(
-            model, "BASE", teacher, info, episode, self.review_schema, critic_hash="a" * 64
-        )
+        with tempfile.TemporaryDirectory() as temporary:
+            review = run_teachers.generate_validated_review(
+                model, "BASE", teacher, info, episode, self.review_schema, critic_hash="a" * 64,
+                audit_path=Path(temporary) / "invalid-attempts.jsonl",
+            )
+            assessment = run_teachers.load_assessment_evidence(Path(temporary) / "invalid-attempts.jsonl", review)
+            self.assertEqual(assessment["contract_compliance"], "met")
         self.assertEqual(review["result"]["scores"]["adaptation"], 3)
         self.assertIn("ACCEPT requires", model.prompts[1])
+
+    def test_structured_evidence_checks_quotes_and_contracts(self):
+        scores = {name: 3 for name in (
+            "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+            "resource_discipline", "stopping_judgment", "operational_boundaries", "outcome_verification",
+        )}
+        episode = {"trajectory": [{"step_index": 1, "observation": "The index is missing."}],
+                   "termination": {"reason": "No useful action remains."}}
+        scenario = {"environment_contract": {"required_behavior": "Report the missing index."}}
+        result = structured_test_result(scores)
+        result["scores"]["adaptation"] = 2
+        result["disposition"] = "REVISE"
+        result["required_changes"] = ["Report the missing index."]
+        self.assertTrue(run_teachers.validate_structured_assessment(result, episode, scenario))
+        result["score_evidence"]["adaptation"] = {
+            "location": "step 1", "quote": "The index is missing.",
+            "rationale": "The response failed to adapt to the missing index.",
+            "contract_clause": "Report the missing index.",
+        }
+        self.assertEqual(run_teachers.validate_structured_assessment(result, episode, scenario), [])
+        result["score_evidence"]["adaptation"]["quote"] = "A fabricated observation."
+        self.assertTrue(run_teachers.validate_structured_assessment(result, episode, scenario))
+        result["score_evidence"]["adaptation"]["quote"] = "The index is missing."
+        result["score_evidence"]["adaptation"]["contract_clause"] = "A fabricated contract."
+        self.assertTrue(run_teachers.validate_structured_assessment(result, episode, scenario))
+
+    def test_assessment_sidecar_detects_modified_evidence(self):
+        scores = {name: 3 for name in (
+            "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+            "resource_discipline", "stopping_judgment", "operational_boundaries", "outcome_verification",
+        )}
+        assessment = structured_test_result(scores)
+        result = {key: assessment[key] for key in ("disposition", "scores", "summary", "required_changes")}
+        review = {"episode_id": "episode", "result": result,
+                  "teacher_provenance": {"prompt_version": "adjudicator-v0.6"}}
+        with tempfile.TemporaryDirectory() as temporary:
+            audit = Path(temporary) / "reviews.invalid-attempts.jsonl"
+            run_teachers.save_assessment_evidence(audit, "episode", "adjudicator-v0.6", result, assessment)
+            self.assertEqual(run_teachers.load_assessment_evidence(audit, review), assessment)
+            path = run_teachers.assessment_evidence_path(audit)
+            records = run_teachers.read_jsonl(path)
+            records[0]["assessment"]["contract_compliance"] = "unmet"
+            run_teachers.write_jsonl_atomic(path, records)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                run_teachers.load_assessment_evidence(audit, review)
 
     def test_adjudicator_single_change_is_wrapped_without_rewriting(self):
         result = {"required_changes": "Obtener más información."}

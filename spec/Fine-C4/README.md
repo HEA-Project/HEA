@@ -86,6 +86,15 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.20 uses structured Teacher C assessments with prompt v0.6.
+Contract compliance and per-score citations are separate from the short summary
+and actual required corrections. The runner checks cited text against the
+trajectory and contract. Validated assessments are stored in
+`*.assessment-evidence.jsonl` and bound to their review results. The independent
+assessment and final reconciliation remain separate passes. Review checkpoints
+and diagnostic attempts are preserved. Inspect the six-scenario sample before
+setting `RUN_FULL_REVIEW = True`. Model judgments still require human review.
+
 Revision 1.33.19 calibrates both Teacher C passes with prompt v0.5. The summary
 separates contract compliance from trajectory quality. Each score of 4 needs
 a quoted step or termination and a short rationale. The runner checks that

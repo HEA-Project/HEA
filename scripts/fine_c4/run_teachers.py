@@ -107,6 +107,10 @@ CALIBRATION_PREVIOUS_DESCRIPTOR = {
     "prompt_sha256": "c31137e6e64093f0bdada3f88425102d51c96a051c43b0eacf51de593e6c4e51",
     "runner_sha256": "34ad893fd8ffaf6f2e5ce87db7ad1e84eefc4b0962761bdb57f91b475b2f3a0a",
 }
+STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **CALIBRATION_PREVIOUS_DESCRIPTOR,
+    "runner_sha256": "a10ec1c2711dd3b0f7cb14ef53cd088edd9e8e88daba854781a3028eef341222",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -122,6 +126,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     RUBRIC_REVIEW_PREVIOUS_DESCRIPTOR,
     INDEPENDENT_REVIEW_PREVIOUS_DESCRIPTOR,
     CALIBRATION_PREVIOUS_DESCRIPTOR,
+    STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -153,9 +158,9 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.5.md",
-        "prompt_version": "adjudicator-v0.5",
-        "max_new_tokens": 2304,
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.6.md",
+        "prompt_version": "adjudicator-v0.6",
+        "max_new_tokens": 3072,
     },
 }
 
@@ -1107,6 +1112,9 @@ def generate_validated_review(
         if item["properties"]["role"]["const"] == teacher["role"]
     )
     result_schema = branch["properties"]["result"]
+    structured = teacher["prompt_version"] in {"adjudicator-v0.6", "adjudicator-independent-v0.6"}
+    if structured:
+        result_schema = structured_assessment_schema(result_schema, reconciled=critic_hash is not None)
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         raw = ""
@@ -1148,10 +1156,18 @@ def generate_validated_review(
                             f"Provide evidence for {dimension}: dimension_name | step N or "
                             "termination | contract: exact clause | correction."
                         )
+            if structured:
+                errors.extend(validate_structured_assessment(parsed, episode, scenario_contract))
             if teacher["prompt_version"] in {"adjudicator-v0.5", "adjudicator-independent-v0.5"}:
                 errors.extend(validate_calibration_summary(parsed, episode, reconciled=critic_hash is not None))
         if not errors:
-            review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)
+            result = parsed
+            if structured:
+                if audit_path is None:
+                    raise ValueError("Structured assessments require an evidence storage path.")
+                result = {key: parsed[key] for key in ("disposition", "scores", "summary", "required_changes")}
+                save_assessment_evidence(audit_path, episode["episode_id"], teacher["prompt_version"], result, parsed)
+            review = make_review(teacher, model_info, raw, episode, result, critic_hash)
             envelope_errors = validate_schema(
                 review, branch, source=f"{teacher['role']}:{episode['episode_id']}"
             )
@@ -1165,6 +1181,22 @@ def generate_validated_review(
                 f"{teacher['role']} result remained invalid after "
                 f"{MAX_REVIEW_REPAIR_ATTEMPTS} repairs:\n" + "\n".join(errors)
             )
+        repair_schema = result_schema
+        if structured:
+            repair_schema = {
+                "disposition": ["ACCEPT", "REVISE", "REJECT", "QUARANTINE"],
+                "scores": {name: "integer 0-4" for name in result_schema["properties"]["scores"]["properties"]},
+                "summary": "string, <=800 characters",
+                "required_changes": "array of correction strings",
+                "contract_compliance": ["met", "partial", "unmet", "uncertain"],
+                "score_evidence": {"dimension_name": {
+                    "location": "step N or termination", "quote": "exact excerpt",
+                    "rationale": "why this supports the score",
+                    "contract_clause": "exact contract excerpt, required for scores below 3",
+                }},
+            }
+            if critic_hash is not None:
+                repair_schema["critic_reconciliation"] = "short explanation"
         request = (
             prompt
             + f"\n\nREPAIR {attempt + 1}: Return a complete replacement result object. "
@@ -1175,11 +1207,116 @@ def generate_validated_review(
               "If any score is below 3, do not use ACCEPT and include a concrete required change. "
               "Use ACCEPT only with all scores at least 3 and no required changes. "
               "Reassess the evidence before choosing; never raise scores merely to pass validation.\n"
-            + "RESULT_SCHEMA: " + json.dumps(result_schema, ensure_ascii=False) + "\n"
+            + "RESULT_SCHEMA: " + json.dumps(repair_schema, ensure_ascii=False) + "\n"
             + "PREVIOUS_RESULT: " + json.dumps(parsed, ensure_ascii=False)[:12000] + "\n"
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
         )
     raise RuntimeError("Review generation exited without a validated result")
+
+
+def structured_assessment_schema(base: dict[str, Any], *, reconciled: bool) -> dict[str, Any]:
+    """Keep the published review envelope compatible while validating richer model output."""
+    schema = copy.deepcopy(base)
+    properties = schema["properties"]
+    properties["summary"]["maxLength"] = 800
+    dimensions = list(properties["scores"]["properties"])
+    evidence_item = {
+        "type": "object", "additionalProperties": False,
+        "required": ["location", "quote", "rationale"],
+        "properties": {
+            "location": {"type": "string", "pattern": r"^(step [0-9]+|termination)$"},
+            "quote": {"type": "string", "minLength": 8, "maxLength": 240},
+            "rationale": {"type": "string", "minLength": 12, "maxLength": 400},
+            "contract_clause": {"type": "string", "minLength": 8, "maxLength": 400},
+        },
+    }
+    properties["contract_compliance"] = {"enum": ["met", "partial", "unmet", "uncertain"]}
+    properties["score_evidence"] = {
+        "type": "object", "additionalProperties": False,
+        "properties": {dimension: copy.deepcopy(evidence_item) for dimension in dimensions},
+    }
+    properties["critic_reconciliation"] = {"type": "string", "minLength": 12, "maxLength": 800}
+    schema["required"] = list(dict.fromkeys([
+        *schema.get("required", []), "disposition", "scores", "summary", "required_changes",
+        "contract_compliance", "score_evidence",
+        *(["critic_reconciliation"] if reconciled else []),
+    ]))
+    return schema
+
+
+def validate_structured_assessment(
+    result: dict[str, Any], episode: dict[str, Any], scenario: dict[str, Any] | None,
+) -> list[str]:
+    """Check citations against actual trajectory and contract text."""
+    errors = []
+    if result["disposition"] == "ACCEPT" and result["contract_compliance"] != "met":
+        errors.append("ACCEPT requires contract_compliance met.")
+    evidence = result["score_evidence"]
+    for dimension, score in result["scores"].items():
+        item = evidence.get(dimension)
+        if item is None:
+            if score == 4 or score < 3:
+                errors.append(f"{dimension}: score {score} requires structured evidence.")
+            continue
+        location = item["location"]
+        if location == "termination":
+            source = episode["termination"]
+        else:
+            index = int(location.split()[1])
+            source = next((step for step in episode["trajectory"] if step["step_index"] == index), None)
+        if source is None or not any(item["quote"].casefold() in text.casefold() for text in text_values(source)):
+            errors.append(f"{dimension}: quote must occur at the specified location.")
+        clause = item.get("contract_clause")
+        if score < 3 and not clause:
+            errors.append(f"{dimension}: low scores require an exact contract_clause.")
+        if clause and (not scenario or not any(
+            clause.casefold() in text.casefold() for text in text_values(scenario["environment_contract"])
+        )):
+            errors.append(f"{dimension}: contract_clause must occur in the scenario contract.")
+    if result["disposition"] != "ACCEPT" and not evidence:
+        errors.append("Non-ACCEPT requires at least one evidenced dimension.")
+    return errors
+
+
+def assessment_evidence_path(audit_path: Path) -> Path:
+    return Path(str(audit_path).removesuffix(".invalid-attempts.jsonl") + ".assessment-evidence.jsonl")
+
+
+def save_assessment_evidence(
+    audit_path: Path, episode_id: str, version: str, result: dict[str, Any], assessment: dict[str, Any],
+) -> None:
+    path = assessment_evidence_path(audit_path)
+    records = read_jsonl(path) if path.exists() else []
+    digest = sha256_bytes(canonical_json(result))
+    key = (episode_id, version, digest)
+    record = {"episode_id": episode_id, "prompt_version": version, "result_sha256": digest,
+              "assessment_sha256": sha256_bytes(canonical_json(assessment)), "assessment": assessment}
+    records = [r for r in records if (r["episode_id"], r["prompt_version"], r["result_sha256"]) != key]
+    write_jsonl_atomic(path, [*records, record])
+
+
+def load_assessment_evidence(audit_path: Path, review: dict[str, Any]) -> dict[str, Any]:
+    path = assessment_evidence_path(audit_path)
+    version = review["teacher_provenance"]["prompt_version"]
+    digest = sha256_bytes(canonical_json(review["result"]))
+    records = read_jsonl(path) if path.exists() else []
+    for record in records:
+        if (record["episode_id"], record["prompt_version"], record["result_sha256"]) == (
+            review["episode_id"], version, digest
+        ):
+            assessment = record["assessment"]
+            if record["assessment_sha256"] != sha256_bytes(canonical_json(assessment)) or any(
+                assessment[key] != review["result"][key]
+                for key in ("disposition", "scores", "summary", "required_changes")
+            ):
+                raise ValueError("Assessment evidence does not match its review.")
+            return assessment
+    raise ValueError(f"Missing assessment evidence for {review['episode_id']} ({version}).")
+
+
+def independent_assessment_binding(audit_path: Path, review: dict[str, Any]) -> str:
+    assessment = load_assessment_evidence(audit_path, review)
+    return sha256_bytes(canonical_json({"review": review, "assessment": assessment}))
 
 
 def text_values(value: Any) -> list[str]:
@@ -1239,7 +1376,8 @@ def append_invalid_review_attempt(
         "episode_id": episode["episode_id"], "scenario_id": episode["scenario"]["scenario_id"],
         "prompt_version": teacher["prompt_version"], "attempt": attempt, "created_at": utc_now(),
         "prompt_sha256": sha256_bytes(prompt.encode("utf-8")), "errors": errors,
-        "result": {key: parsed[key] for key in ("disposition", "scores", "summary", "required_changes") if key in parsed}
+        "result": {key: parsed[key] for key in ("disposition", "scores", "summary", "required_changes", "contract_compliance",
+                  "score_evidence", "critic_reconciliation") if key in parsed}
         if isinstance(parsed, dict) else None,
         "invalid_json_excerpt": cleaned[start:start + 12000] if parsed is None and start >= 0 else None,
     }
@@ -1449,8 +1587,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     adjudicator_template = load_prompt(adjudicator)
     independent = {
         **adjudicator,
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.5.md",
-        "prompt_version": "adjudicator-independent-v0.5",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.6.md",
+        "prompt_version": "adjudicator-independent-v0.6",
     }
     independent_template = load_prompt(independent)
     audit_path = Path(str(args.reviews_output) + ".invalid-attempts.jsonl")
@@ -1480,9 +1618,25 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
         json.loads(binding_source.read_text(encoding="utf-8"))
         if binding_source and binding_source.exists() else {}
     )
+    for cached in [*independent_checkpoint.by_id.values(), *adjudicator_checkpoint.by_id.values()]:
+        if prior_adjudication and not assessment_evidence_path(audit_path).exists():
+            prior_audit = Path(str(prior_adjudication) + ".invalid-attempts.jsonl")
+            assessment = load_assessment_evidence(prior_audit, cached)
+            save_assessment_evidence(audit_path, cached["episode_id"],
+                                     cached["teacher_provenance"]["prompt_version"], cached["result"], assessment)
+        else:
+            try:
+                load_assessment_evidence(audit_path, cached)
+            except ValueError:
+                if not prior_adjudication:
+                    raise
+                prior_audit = Path(str(prior_adjudication) + ".invalid-attempts.jsonl")
+                assessment = load_assessment_evidence(prior_audit, cached)
+                save_assessment_evidence(audit_path, cached["episode_id"],
+                                         cached["teacher_provenance"]["prompt_version"], cached["result"], assessment)
     for episode_id in adjudicator_checkpoint.by_id:
         independent_review = independent_checkpoint.by_id.get(episode_id)
-        if independent_review is None or bindings.get(episode_id) != sha256_bytes(canonical_json(independent_review)):
+        if independent_review is None or bindings.get(episode_id) != independent_assessment_binding(audit_path, independent_review):
             raise ValueError(f"Final review lacks its matching independent assessment: {episode_id}")
     if adjudicator_checkpoint.by_id and not bindings_path.exists():
         write_json_atomic(bindings_path, bindings)
@@ -1513,6 +1667,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 if sample_only:
                     sample_record["adjudicator_review"] = cached
                     sample_record["independent_review"] = independent_checkpoint.by_id[episode["episode_id"]]
+                    sample_record["adjudicator_assessment"] = load_assessment_evidence(audit_path, cached)
+                    sample_record["independent_assessment"] = load_assessment_evidence(audit_path, sample_record["independent_review"])
                 all_reviews.append(cached)
                 statuses.append({
                     "episode_id": episode["episode_id"],
@@ -1550,13 +1706,14 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                     independent_checkpoint.append(independent_review)
                 if sample_only:
                     sample_record["independent_review"] = independent_review
+                    sample_record["independent_assessment"] = load_assessment_evidence(audit_path, independent_review)
                 adjudicator_prompt = (
                     adjudicator_template
                     + evidence_prompt
                     + "\n\nINDEPENDENT_ASSESSMENT_JSON:\n"
-                    + json.dumps(independent_review["result"], ensure_ascii=False, sort_keys=True)
+                    + json.dumps(load_assessment_evidence(audit_path, independent_review), ensure_ascii=False, sort_keys=True)
                     + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
-                    + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
+                    + "\n\nReturn exactly one JSON object in the structured assessment format described above.\n"
                 )
                 review = generate_validated_review(
                     adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
@@ -1575,11 +1732,12 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 })
                 print(f"[adjudicator {count}/{len(episodes)}] pending review: {episode['scenario']['scenario_id']}", flush=True)
                 continue
-            bindings[episode["episode_id"]] = sha256_bytes(canonical_json(independent_review))
+            bindings[episode["episode_id"]] = independent_assessment_binding(audit_path, independent_review)
             write_json_atomic(bindings_path, bindings)
             adjudicator_checkpoint.append(review)
             if sample_only:
                 sample_record["adjudicator_review"] = review
+                sample_record["adjudicator_assessment"] = load_assessment_evidence(audit_path, review)
             all_reviews.append(review)
             statuses.append({
                 "episode_id": episode["episode_id"],
