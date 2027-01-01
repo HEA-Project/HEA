@@ -75,6 +75,10 @@ CHECKPOINT_GENERATOR_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "8b5a79bd75ae02c6993a34afc0abf31a5de2d38237297b563dc18fb80414c4cb",
 }
+CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "9cf06f25f167d4380af622febd6148949a12b083b8020f0eb71669cedf0a3002",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -85,6 +89,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     CATEGORY_REPAIR_GENERATOR_DESCRIPTOR,
     NULL_REPAIR_GENERATOR_DESCRIPTOR,
     CHECKPOINT_GENERATOR_DESCRIPTOR,
+    CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 TEACHERS = {
@@ -108,8 +113,8 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.2.md",
-        "prompt_version": "adjudicator-v0.2",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.2.1.md",
+        "prompt_version": "adjudicator-v0.2.1",
         "max_new_tokens": 1536,
     },
 }
@@ -1024,6 +1029,13 @@ def generate_validated_review(
         elif teacher["role"] == "adjudicator":
             parsed = normalize_adjudicator_changes(parsed)
         errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
+        if not errors and teacher["role"] == "adjudicator":
+            low_scores = [name for name, score in parsed["scores"].items() if score < 3]
+            changes = parsed.get("required_changes", [])
+            if parsed["disposition"] == "ACCEPT" and (low_scores or changes):
+                errors.append("ACCEPT requires all scores >= 3 and no required_changes.")
+            if low_scores and not changes:
+                errors.append("Scores below 3 require concrete required_changes: " + ", ".join(low_scores))
         if not errors:
             review = make_review(teacher, model_info, raw, episode, parsed, critic_hash)
             envelope_errors = validate_schema(
@@ -1057,6 +1069,7 @@ class ReviewCheckpoint:
         self, output: Path, teacher: dict[str, Any], model_info: dict[str, str],
         episodes: list[dict[str, Any]], schema: dict[str, Any], context: dict[str, Any],
         critic_hashes: dict[str, str] | None = None,
+        reuse_from: Path | None = None,
     ) -> None:
         self.path = Path(str(output) + f".{teacher['role']}.partial.jsonl")
         self.manifest_path = Path(str(self.path) + ".manifest.json")
@@ -1087,19 +1100,39 @@ class ReviewCheckpoint:
         if self.manifest_path.exists():
             saved = json.loads(self.manifest_path.read_text(encoding="utf-8"))
             if saved != manifest:
-                prior = {**manifest, "runner_sha256": CHECKPOINT_GENERATOR_DESCRIPTOR["runner_sha256"]}
-                if saved != prior:
+                prior_hashes = {item["runner_sha256"] for item in PUBLISHED_GENERATOR_DESCRIPTORS}
+                if (saved.get("runner_sha256") not in prior_hashes
+                    or saved != {**manifest, "runner_sha256": saved.get("runner_sha256")}):
                     raise ValueError(f"Review checkpoint differs from this run: {self.manifest_path}")
                 migrate_manifest = True
-        else:
-            write_json_atomic(self.manifest_path, manifest)
-        self.records = read_jsonl(self.path) if self.path.exists() else []
+        source = self.path
+        imported = False
+        if not self.path.exists() and not self.manifest_path.exists() and reuse_from is not None:
+            if teacher["role"] != "critic":
+                raise ValueError("Only critic checkpoints may be imported from a previous run.")
+            old_path = Path(str(reuse_from) + ".critic.partial.jsonl")
+            old_manifest = Path(str(old_path) + ".manifest.json")
+            if old_path.exists() and not old_manifest.is_file():
+                raise ValueError(f"Review checkpoint lacks its manifest: {old_path}")
+            if old_path.exists():
+                saved = json.loads(old_manifest.read_text(encoding="utf-8"))
+                prior_hashes = {item["runner_sha256"] for item in PUBLISHED_GENERATOR_DESCRIPTORS}
+                if (saved.get("runner_sha256") not in prior_hashes
+                    or saved != {**manifest, "runner_sha256": saved.get("runner_sha256")}):
+                    raise ValueError(f"Imported critic checkpoint differs from this run: {old_manifest}")
+                source = old_path
+                imported = True
+        self.records = read_jsonl(source) if source.exists() else []
         self.by_id: dict[str, dict[str, Any]] = {}
         for record in self.records:
             self._validate(record)
             self.by_id[record["episode_id"]] = record
-        if migrate_manifest:
+        if not self.manifest_path.exists() or migrate_manifest:
             write_json_atomic(self.manifest_path, manifest)
+        if imported:
+            write_jsonl_atomic(self.path, self.records)
+            print(f"Imported validated critic checkpoint: {source}", flush=True)
+        if migrate_manifest:
             print(f"Migrated validated review checkpoint: {self.manifest_path}", flush=True)
 
     def _validate(self, record: dict[str, Any]) -> None:
@@ -1155,7 +1188,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     critic_template = load_prompt(critic)
     context = {"scenario_catalog_sha256": sha256_file(args.scenarios)}
     critic_checkpoint = ReviewCheckpoint(
-        args.reviews_output, critic, critic_info, episodes, review_schema, context
+        args.reviews_output, critic, critic_info, episodes, review_schema, context,
+        reuse_from=getattr(args, "critic_checkpoint_base", None),
     )
     critic_model = None
     critic_reviews: dict[str, dict[str, Any]] = {}
@@ -1209,8 +1243,12 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 print(f"[adjudicator {count}/{len(episodes)}] reused validated checkpoint")
                 continue
             critic_review = critic_reviews[episode["episode_id"]]
+            scenario = scenario_map.get(episode["scenario"]["scenario_id"])
+            if scenario is None:
+                raise ValueError(f"No scenario contract found for {episode['scenario']['scenario_id']}")
             adjudicator_prompt = (
                 adjudicator_template
+                + "\n\nTRUSTED_SCENARIO_CONTRACT_JSON:\n" + json.dumps(scenario, ensure_ascii=False, sort_keys=True)
                 + "\n\nFINALIZED_EPISODE_JSON:\n" + json.dumps(episode, ensure_ascii=False, sort_keys=True)
                 + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
@@ -1252,6 +1290,8 @@ def main() -> int:
     parser.add_argument("--episodes-output", type=Path, default=ROOT / "spec/Fine-C4/dataset/episodes.generated.jsonl")
     parser.add_argument("--episodes-input", type=Path, default=ROOT / "spec/Fine-C4/dataset/episodes.jsonl")
     parser.add_argument("--reviews-output", type=Path, default=ROOT / "spec/Fine-C4/dataset/reviews.jsonl")
+    parser.add_argument("--critic-checkpoint-base", type=Path, default=None,
+                        help="Import a matching, validated critic checkpoint from a previous review output.")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N scenarios/episodes for a smoke test.")
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument(

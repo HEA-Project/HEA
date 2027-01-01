@@ -60,6 +60,14 @@ The model does not provide autonomy by itself. The HEA runtime supplies scheduli
 - src/hea/llm/completion_backend.py — loopback-only raw completion adapter for a Base model
 - src/hea/autonomy/decision.py — typed, validated non-executable decision proposal
 
+The FC4-03 notebook revision 1.33.14 evaluates Teacher C with the complete
+scenario contract and adjudicator prompt v0.2.1. It imports matching validated
+Teacher B checkpoints from `reviews.jsonl.critic.partial.jsonl` and its manifest
+when available. Keep these files and the original approved episodes in Drive.
+New adjudicator reviews, selection reports and SFT outputs use separate names.
+Acceptance thresholds and human rights approvals remain unchanged. A successful
+review does not guarantee enough independent groups for SFT.
+
 ## Completion rule
 
 A milestone is not complete merely because a script or document exists. Actual teacher inference outputs, completed human rights reviews, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.

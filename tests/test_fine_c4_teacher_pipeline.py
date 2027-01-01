@@ -594,12 +594,16 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                         fail_once[0] = False
                         raise RuntimeError("synthetic interruption")
                     return {"summary": "Reviewed.", "findings": []}, ""
-                scores = {key: 2 for key in (
+                self.assert_contract(prompt)
+                scores = {key: 3 for key in (
                     "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
                     "resource_discipline", "stopping_judgment", "operational_boundaries",
                     "outcome_verification",
                 )}
                 return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+            def assert_contract(self, prompt):
+                if "TRUSTED_SCENARIO_CONTRACT_JSON:" not in prompt:
+                    raise AssertionError("Adjudicator did not receive the scenario contract")
             def close(self):
                 pass
 
@@ -658,6 +662,71 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 resumed.append(review)
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
+
+    def test_critic_checkpoint_import_preserves_source_and_rejects_mismatch(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        teacher = run_teachers.TEACHERS["critic"]
+        info = {
+            "model_name": teacher["model_id"], "model_revision": "a" * 40,
+            "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        review = run_teachers.make_review(
+            teacher, info, "", episode, {"summary": "Reviewed.", "findings": []}
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            old = Path(temporary) / "old.jsonl"
+            new = Path(temporary) / "new.jsonl"
+            source = run_teachers.ReviewCheckpoint(old, teacher, info, [episode], self.review_schema, {"catalog": "a"})
+            source.append(review)
+            manifest = json.loads(source.manifest_path.read_text())
+            manifest["runner_sha256"] = run_teachers.CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR["runner_sha256"]
+            run_teachers.write_json_atomic(source.manifest_path, manifest)
+            imported = run_teachers.ReviewCheckpoint(
+                new, teacher, info, [episode], self.review_schema, {"catalog": "a"}, reuse_from=old
+            )
+            self.assertEqual(imported.records, [review])
+            self.assertEqual(json.loads(source.manifest_path.read_text()), manifest)
+            with self.assertRaises(ValueError):
+                run_teachers.ReviewCheckpoint(
+                    Path(temporary) / "different.jsonl", teacher, info, [episode],
+                    self.review_schema, {"catalog": "b"}, reuse_from=old
+                )
+
+    def test_adjudicator_retries_inconsistent_accept(self):
+        scenario = run_teachers.read_jsonl(
+            ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        )[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        teacher = run_teachers.TEACHERS["adjudicator"]
+        info = {
+            "model_name": teacher["model_id"], "model_revision": "a" * 40,
+            "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+            "model_card_url": "https://huggingface.co/" + teacher["model_id"],
+        }
+        scores = {key: 3 for key in (
+            "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+            "resource_discipline", "stopping_judgment", "operational_boundaries",
+            "outcome_verification",
+        )}
+        class FakeTeacher:
+            def __init__(self):
+                self.prompts = []
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                if len(self.prompts) == 1:
+                    return {"disposition": "ACCEPT", "scores": {**scores, "adaptation": 2},
+                            "summary": "Needs changes.", "required_changes": ["Revise plan."]}, ""
+                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+        model = FakeTeacher()
+        review = run_teachers.generate_validated_review(
+            model, "BASE", teacher, info, episode, self.review_schema, critic_hash="a" * 64
+        )
+        self.assertEqual(review["result"]["scores"]["adaptation"], 3)
+        self.assertIn("ACCEPT requires", model.prompts[1])
 
     def test_adjudicator_single_change_is_wrapped_without_rewriting(self):
         result = {"required_changes": "Obtener más información."}
