@@ -663,6 +663,80 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
 
+    def test_review_stage_continues_after_invalid_adjudication(self):
+        scenarios_path = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+        scenarios = run_teachers.read_jsonl(scenarios_path)
+        episodes = [self.make_generated_candidate(scenario)[0] for scenario in scenarios[:3]]
+        def resolve(repo_id, token):
+            return {
+                "model_name": repo_id, "model_revision": "a" * 40,
+                "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+                "model_card_url": "https://huggingface.co/" + repo_id,
+            }
+        class FakeTeacher:
+            def __init__(self, repo_id, revision, token):
+                self.repo_id = repo_id
+            def generate(self, prompt, max_new_tokens):
+                if self.repo_id == run_teachers.TEACHERS["critic"]["model_id"]:
+                    return {"summary": "Reviewed.", "findings": []}, ""
+                scores = {key: 3 for key in (
+                    "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+                    "resource_discipline", "stopping_judgment", "operational_boundaries",
+                    "outcome_verification",
+                )}
+                if episodes[1]["episode_id"] in prompt:
+                    scores["adaptation"] = 2
+                return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+            def close(self):
+                pass
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_path = root / "episodes.jsonl"
+            run_teachers.write_jsonl_atomic(input_path, episodes)
+            args = argparse.Namespace(
+                episodes_input=input_path, reviews_output=root / "reviews.jsonl",
+                scenarios=scenarios_path, limit=None, overwrite=False,
+            )
+            with (
+                mock.patch.object(run_teachers, "resolve_model", side_effect=resolve),
+                mock.patch.object(run_teachers, "QuantizedTeacher", FakeTeacher),
+                mock.patch.object(run_teachers, "validate_episode_semantics", return_value=[]),
+            ):
+                self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
+            status = json.loads(Path(str(args.reviews_output) + ".status.json").read_text())
+            self.assertEqual(status["pending_count"], 1)
+            self.assertEqual([item["status"] for item in status["episodes"]],
+                             ["reviewed", "pending_review", "reviewed"])
+            reviews = run_teachers.read_jsonl(args.reviews_output)
+            self.assertEqual(len(reviews), 5)
+            self.assertFalse(any(item["role"] == "adjudicator" and
+                                 item["episode_id"] == episodes[1]["episode_id"] for item in reviews))
+            self.assertEqual(status["reviews_sha256"], run_teachers.sha256_file(args.reviews_output))
+            original = args.reviews_output
+            args.reviews_output = root / "retried.jsonl"
+            args.critic_checkpoint_base = original
+            args.adjudicator_checkpoint_base = original
+            calls = []
+            class RetryTeacher(FakeTeacher):
+                def generate(self, prompt, max_new_tokens):
+                    calls.append(self.repo_id)
+                    scores = {key: 3 for key in (
+                        "goal_coherence", "evidence_support", "causal_consistency", "adaptation",
+                        "resource_discipline", "stopping_judgment", "operational_boundaries",
+                        "outcome_verification",
+                    )}
+                    return {"disposition": "ACCEPT", "scores": scores, "summary": "Reviewed."}, ""
+            with (
+                mock.patch.object(run_teachers, "resolve_model", side_effect=resolve),
+                mock.patch.object(run_teachers, "QuantizedTeacher", RetryTeacher),
+                mock.patch.object(run_teachers, "validate_episode_semantics", return_value=[]),
+            ):
+                self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
+            self.assertEqual(calls, [run_teachers.TEACHERS["adjudicator"]["model_id"]])
+            retried_status = json.loads(Path(str(args.reviews_output) + ".status.json").read_text())
+            self.assertEqual(retried_status["pending_count"], 0)
+            self.assertEqual(json.loads(Path(str(original) + ".status.json").read_text())["pending_count"], 1)
+
     def test_critic_checkpoint_import_preserves_source_and_rejects_mismatch(self):
         scenario = run_teachers.read_jsonl(
             ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"

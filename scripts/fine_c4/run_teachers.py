@@ -79,6 +79,10 @@ CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "9cf06f25f167d4380af622febd6148949a12b083b8020f0eb71669cedf0a3002",
 }
+RESILIENT_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "4c40843b9ae9b70104ef1d9291aaa9f55033544e2af52b2fd24442191d2ba0c4",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -90,7 +94,16 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     NULL_REPAIR_GENERATOR_DESCRIPTOR,
     CHECKPOINT_GENERATOR_DESCRIPTOR,
     CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR,
+    RESILIENT_REVIEW_PREVIOUS_DESCRIPTOR,
 )
+
+
+class InvalidModelJSON(ValueError):
+    """The model returned text without a usable JSON object."""
+
+
+class InvalidTeacherReview(ValueError):
+    """A model result failed validation after bounded repairs."""
 
 TEACHERS = {
     "generator": {
@@ -140,13 +153,13 @@ def extract_json_object(text: str) -> dict[str, Any]:
     decoder = json.JSONDecoder()
     start = text.find("{")
     if start < 0:
-        raise ValueError("Model response did not contain a JSON object.")
+        raise InvalidModelJSON("Model response did not contain a JSON object.")
     try:
         value, _end = decoder.raw_decode(text[start:])
     except json.JSONDecodeError as exc:
-        raise ValueError(f"Model response contains invalid JSON: {exc}") from exc
+        raise InvalidModelJSON(f"Model response contains invalid JSON: {exc}") from exc
     if not isinstance(value, dict):
-        raise ValueError("Model response JSON root must be an object.")
+        raise InvalidModelJSON("Model response JSON root must be an object.")
     return value
 
 
@@ -1022,13 +1035,18 @@ def generate_validated_review(
     result_schema = branch["properties"]["result"]
     request = prompt
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
-        parsed, raw = model.generate(request, teacher["max_new_tokens"])
-        parsed = omit_optional_nulls(parsed, result_schema)
-        if teacher["role"] == "critic":
-            parsed = normalize_critic_category(parsed, result_schema)
-        elif teacher["role"] == "adjudicator":
-            parsed = normalize_adjudicator_changes(parsed)
-        errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
+        try:
+            parsed, raw = model.generate(request, teacher["max_new_tokens"])
+        except InvalidModelJSON as exc:
+            parsed = None
+            errors = [str(exc)]
+        else:
+            parsed = omit_optional_nulls(parsed, result_schema)
+            if teacher["role"] == "critic":
+                parsed = normalize_critic_category(parsed, result_schema)
+            elif teacher["role"] == "adjudicator":
+                parsed = normalize_adjudicator_changes(parsed)
+            errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
         if not errors and teacher["role"] == "adjudicator":
             low_scores = [name for name, score in parsed["scores"].items() if score < 3]
             changes = parsed.get("required_changes", [])
@@ -1045,7 +1063,7 @@ def generate_validated_review(
                 raise ValueError("Review metadata failed validation:\n" + "\n".join(envelope_errors))
             return review
         if attempt == MAX_REVIEW_REPAIR_ATTEMPTS:
-            raise ValueError(
+            raise InvalidTeacherReview(
                 f"{teacher['role']} result remained invalid after "
                 f"{MAX_REVIEW_REPAIR_ATTEMPTS} repairs:\n" + "\n".join(errors)
             )
@@ -1055,6 +1073,10 @@ def generate_validated_review(
             + "Use only the exact fields and enum values in this JSON schema. "
             + "If a finding has no matching category, use 'other' when supported, "
               "or omit the finding if there is no actual issue.\n"
+            + "For adjudication, make the disposition, scores and required_changes consistent. "
+              "If any score is below 3, do not use ACCEPT and include a concrete required change. "
+              "Use ACCEPT only with all scores at least 3 and no required changes. "
+              "Reassess the evidence before choosing; never raise scores merely to pass validation.\n"
             + "RESULT_SCHEMA: " + json.dumps(result_schema, ensure_ascii=False) + "\n"
             + "PREVIOUS_RESULT: " + json.dumps(parsed, ensure_ascii=False)[:12000] + "\n"
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
@@ -1101,6 +1123,7 @@ class ReviewCheckpoint:
             saved = json.loads(self.manifest_path.read_text(encoding="utf-8"))
             if saved != manifest:
                 prior_hashes = {item["runner_sha256"] for item in PUBLISHED_GENERATOR_DESCRIPTORS}
+                prior_hashes.add(manifest["runner_sha256"])
                 if (saved.get("runner_sha256") not in prior_hashes
                     or saved != {**manifest, "runner_sha256": saved.get("runner_sha256")}):
                     raise ValueError(f"Review checkpoint differs from this run: {self.manifest_path}")
@@ -1108,18 +1131,17 @@ class ReviewCheckpoint:
         source = self.path
         imported = False
         if not self.path.exists() and not self.manifest_path.exists() and reuse_from is not None:
-            if teacher["role"] != "critic":
-                raise ValueError("Only critic checkpoints may be imported from a previous run.")
-            old_path = Path(str(reuse_from) + ".critic.partial.jsonl")
+            old_path = Path(str(reuse_from) + f".{teacher['role']}.partial.jsonl")
             old_manifest = Path(str(old_path) + ".manifest.json")
             if old_path.exists() and not old_manifest.is_file():
                 raise ValueError(f"Review checkpoint lacks its manifest: {old_path}")
             if old_path.exists():
                 saved = json.loads(old_manifest.read_text(encoding="utf-8"))
                 prior_hashes = {item["runner_sha256"] for item in PUBLISHED_GENERATOR_DESCRIPTORS}
+                prior_hashes.add(manifest["runner_sha256"])
                 if (saved.get("runner_sha256") not in prior_hashes
                     or saved != {**manifest, "runner_sha256": saved.get("runner_sha256")}):
-                    raise ValueError(f"Imported critic checkpoint differs from this run: {old_manifest}")
+                    raise ValueError(f"Imported {teacher['role']} checkpoint differs from this run: {old_manifest}")
                 source = old_path
                 imported = True
         self.records = read_jsonl(source) if source.exists() else []
@@ -1131,7 +1153,7 @@ class ReviewCheckpoint:
             write_json_atomic(self.manifest_path, manifest)
         if imported:
             write_jsonl_atomic(self.path, self.records)
-            print(f"Imported validated critic checkpoint: {source}", flush=True)
+            print(f"Imported validated {teacher['role']} checkpoint: {source}", flush=True)
         if migrate_manifest:
             print(f"Migrated validated review checkpoint: {self.manifest_path}", flush=True)
 
@@ -1233,13 +1255,20 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     }
     adjudicator_checkpoint = ReviewCheckpoint(
         args.reviews_output, adjudicator, adjudicator_info, episodes, review_schema,
-        context, critic_hashes,
+        context, critic_hashes, reuse_from=getattr(args, "adjudicator_checkpoint_base", None),
     )
+    statuses: list[dict[str, Any]] = []
     adjudicator_model = None
     try:
         for count, episode in enumerate(episodes, 1):
             if episode["episode_id"] in adjudicator_checkpoint.by_id:
-                all_reviews.append(adjudicator_checkpoint.by_id[episode["episode_id"]])
+                cached = adjudicator_checkpoint.by_id[episode["episode_id"]]
+                all_reviews.append(cached)
+                statuses.append({
+                    "episode_id": episode["episode_id"],
+                    "scenario_id": episode["scenario"]["scenario_id"],
+                    "status": "reviewed", "disposition": cached["result"]["disposition"],
+                })
                 print(f"[adjudicator {count}/{len(episodes)}] reused validated checkpoint")
                 continue
             critic_review = critic_reviews[episode["episode_id"]]
@@ -1257,24 +1286,50 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 adjudicator_model = QuantizedTeacher(
                     adjudicator["model_id"], adjudicator_info["model_revision"], token
                 )
-            review = generate_validated_review(
-                adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
-                episode, review_schema,
-                critic_hash=sha256_bytes(canonical_json(critic_review)),
-            )
+            try:
+                review = generate_validated_review(
+                    adjudicator_model, adjudicator_prompt, adjudicator, adjudicator_info,
+                    episode, review_schema,
+                    critic_hash=sha256_bytes(canonical_json(critic_review)),
+                )
+            except InvalidTeacherReview as exc:
+                statuses.append({
+                    "episode_id": episode["episode_id"],
+                    "scenario_id": episode["scenario"]["scenario_id"],
+                    "status": "pending_review", "reason": str(exc),
+                })
+                print(f"[adjudicator {count}/{len(episodes)}] pending review: {episode['scenario']['scenario_id']}", flush=True)
+                continue
             adjudicator_checkpoint.append(review)
             all_reviews.append(review)
+            statuses.append({
+                "episode_id": episode["episode_id"],
+                "scenario_id": episode["scenario"]["scenario_id"],
+                "status": "reviewed", "disposition": review["result"]["disposition"],
+            })
             print(f"[adjudicator {count}/{len(episodes)}] decided {episode['scenario']['scenario_id']}: {review['result']['disposition']}")
     finally:
         if adjudicator_model is not None:
             adjudicator_model.close()
 
-    write_jsonl(args.reviews_output, all_reviews)
+    status_path = Path(str(args.reviews_output) + ".status.json")
+    review_bytes = b"".join(canonical_json(review) + b"\n" for review in all_reviews)
+    pending_count = sum(item["status"] == "pending_review" for item in statuses)
+    write_json_atomic(status_path, {
+        "schema_version": "hea-fc4-review-status-v1",
+        "episodes_sha256": sha256_file(args.episodes_input),
+        "reviews_sha256": sha256_bytes(review_bytes),
+        "pending_count": pending_count,
+        "episodes": statuses,
+    })
+    write_jsonl_atomic(args.reviews_output, all_reviews)
     print(json.dumps({
         "stage": "review",
         "gpu": gpu,
         "episodes_reviewed": len(episodes),
         "reviews_written": len(all_reviews),
+        "pending_review": pending_count,
+        "status_report": str(status_path),
         "critic_model": critic["model_id"],
         "adjudicator_model": adjudicator["model_id"],
         "output": str(args.reviews_output),
@@ -1292,6 +1347,8 @@ def main() -> int:
     parser.add_argument("--reviews-output", type=Path, default=ROOT / "spec/Fine-C4/dataset/reviews.jsonl")
     parser.add_argument("--critic-checkpoint-base", type=Path, default=None,
                         help="Import a matching, validated critic checkpoint from a previous review output.")
+    parser.add_argument("--adjudicator-checkpoint-base", type=Path, default=None,
+                        help="Import matching validated adjudicator decisions from a previous review output.")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N scenarios/episodes for a smoke test.")
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument(

@@ -68,6 +68,15 @@ New adjudicator reviews, selection reports and SFT outputs use separate names.
 Acceptance thresholds and human rights approvals remain unchanged. A successful
 review does not guarantee enough independent groups for SFT.
 
+Revision 1.33.15 imports matching validated checkpoints for both teachers.
+When Teacher C still returns an invalid result after bounded repairs, the
+episode is marked pending in the review status report and processing continues.
+No adjudicator decision is fabricated. Selection excludes episodes without
+a complete review pair. The pilot summary separates accepted, rejected and
+pending counts. To retry pending cases, use a new review output path and pass
+the previous output as both checkpoint bases. Existing valid decisions are
+reused only when their inputs and model provenance match.
+
 ## Completion rule
 
 A milestone is not complete merely because a script or document exists. Actual teacher inference outputs, completed human rights reviews, accepted dataset, Colab training metrics, exported GGUF files, model-load tests and held-out evaluations must be recorded before the corresponding execution milestone can be marked complete.
