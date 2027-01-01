@@ -898,6 +898,28 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         self.assertEqual(review["result"]["scores"]["adaptation"], 3)
         self.assertIn("ACCEPT requires", model.prompts[1])
 
+    def test_evidence_format_normalization_preserves_judgment(self):
+        episode = {"trajectory": [{"step_index": 0, "observation": "Four notes are present."}],
+                   "termination": {"reason": "No useful action remains."}}
+        result = {"scores": {"adaptation": 3, "goal_coherence": 2}, "score_evidence": {
+            "adaptation": [{"location": 0, "quote": "Four notes are present.",
+                            "rationale": "The observation supports the plan.", "contract_clause": "N/A"}],
+            "goal_coherence": {"location": "throughout", "quote": "No useful action remains.",
+                               "rationale": "The termination explains the stopping decision."},
+        }}
+        normalized = run_teachers.normalize_score_evidence(result, episode)
+        self.assertEqual(normalized["scores"], result["scores"])
+        self.assertEqual(normalized["score_evidence"]["adaptation"]["location"], "step 0")
+        self.assertNotIn("contract_clause", normalized["score_evidence"]["adaptation"])
+        self.assertEqual(normalized["score_evidence"]["goal_coherence"]["location"], "termination")
+        self.assertIsInstance(result["score_evidence"]["adaptation"], list)
+        result["score_evidence"]["goal_coherence"]["quote"] = "An invented quote."
+        self.assertEqual(run_teachers.normalize_score_evidence(result, episode)
+                         ["score_evidence"]["goal_coherence"]["location"], "throughout")
+        result["score_evidence"]["adaptation"].append({"location": 1})
+        self.assertIsInstance(run_teachers.normalize_score_evidence(result, episode)
+                              ["score_evidence"]["adaptation"], list)
+
     def test_structured_evidence_checks_quotes_and_contracts(self):
         scores = {name: 3 for name in (
             "goal_coherence", "evidence_support", "causal_consistency", "adaptation",

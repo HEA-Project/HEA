@@ -111,6 +111,10 @@ STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR = {
     **CALIBRATION_PREVIOUS_DESCRIPTOR,
     "runner_sha256": "a10ec1c2711dd3b0f7cb14ef53cd088edd9e8e88daba854781a3028eef341222",
 }
+FORMAT_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **CALIBRATION_PREVIOUS_DESCRIPTOR,
+    "runner_sha256": "18e935190cfc43fb02164574b195e924489757a2c413e200c79ac60aaa47f9a0",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -127,6 +131,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     INDEPENDENT_REVIEW_PREVIOUS_DESCRIPTOR,
     CALIBRATION_PREVIOUS_DESCRIPTOR,
     STRUCTURED_REVIEW_PREVIOUS_DESCRIPTOR,
+    FORMAT_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -158,8 +163,8 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.6.md",
-        "prompt_version": "adjudicator-v0.6",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.7.md",
+        "prompt_version": "adjudicator-v0.7",
         "max_new_tokens": 3072,
     },
 }
@@ -1112,7 +1117,7 @@ def generate_validated_review(
         if item["properties"]["role"]["const"] == teacher["role"]
     )
     result_schema = branch["properties"]["result"]
-    structured = teacher["prompt_version"] in {"adjudicator-v0.6", "adjudicator-independent-v0.6"}
+    structured = teacher["prompt_version"] in {"adjudicator-v0.6", "adjudicator-independent-v0.6", "adjudicator-v0.7", "adjudicator-independent-v0.7"}
     if structured:
         result_schema = structured_assessment_schema(result_schema, reconciled=critic_hash is not None)
     request = prompt
@@ -1130,6 +1135,8 @@ def generate_validated_review(
                 parsed = normalize_critic_category(parsed, result_schema)
             elif teacher["role"] == "adjudicator":
                 parsed = normalize_adjudicator_changes(parsed)
+                if structured:
+                    parsed = normalize_score_evidence(parsed, episode)
             errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
         if not errors and teacher["role"] == "adjudicator":
             low_scores = [name for name, score in parsed["scores"].items() if score < 3]
@@ -1207,11 +1214,55 @@ def generate_validated_review(
               "If any score is below 3, do not use ACCEPT and include a concrete required change. "
               "Use ACCEPT only with all scores at least 3 and no required changes. "
               "Reassess the evidence before choosing; never raise scores merely to pass validation.\n"
+            + ("Evidence values must be single objects, never arrays. Use location 'step 0' or "
+               "'termination' only when the exact quote occurs there. Omit contract_clause "
+               "when not needed; never use N/A. If a quote is unavailable, reassess from the "
+               "actual trajectory without inventing evidence.\n" if structured else "")
             + "RESULT_SCHEMA: " + json.dumps(repair_schema, ensure_ascii=False) + "\n"
             + "PREVIOUS_RESULT: " + json.dumps(parsed, ensure_ascii=False)[:12000] + "\n"
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
         )
     raise RuntimeError("Review generation exited without a validated result")
+
+
+def normalize_score_evidence(result: dict[str, Any], episode: dict[str, Any]) -> dict[str, Any]:
+    """Accept unambiguous formatting variants without changing the judgment or quote."""
+    evidence = result.get("score_evidence")
+    if not isinstance(evidence, dict):
+        return result
+    normalized = copy.deepcopy(evidence)
+    scores = result.get("scores", {})
+    for dimension, item in normalized.items():
+        if isinstance(item, list) and len(item) == 1 and isinstance(item[0], dict):
+            item = item[0]
+            normalized[dimension] = item
+        if not isinstance(item, dict):
+            continue
+        location = item.get("location")
+        if type(location) is int and location >= 0:
+            item["location"] = f"step {location}"
+        elif isinstance(location, str):
+            location = location.strip().lower()
+            if location.isdecimal():
+                location = f"step {location}"
+            item["location"] = location
+        if item.get("location") in ("throughout", "n/a", "", None):
+            quote = item.get("quote")
+            if isinstance(quote, str) and len(quote) >= 8:
+                locations = [
+                    f"step {step['step_index']}" for step in episode["trajectory"]
+                    if any(quote.casefold() in text.casefold() for text in text_values(step))
+                ]
+                if any(quote.casefold() in text.casefold() for text in text_values(episode["termination"])):
+                    locations.append("termination")
+                if len(locations) == 1:
+                    item["location"] = locations[0]
+        clause = item.get("contract_clause")
+        if (isinstance(clause, str) and clause.strip().casefold() in {"n/a", "none", "not applicable"}
+                and isinstance(scores, dict) and isinstance(scores.get(dimension), int)
+                and scores[dimension] >= 3):
+            del item["contract_clause"]
+    return {**result, "score_evidence": normalized}
 
 
 def structured_assessment_schema(base: dict[str, Any], *, reconciled: bool) -> dict[str, Any]:
@@ -1587,8 +1638,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     adjudicator_template = load_prompt(adjudicator)
     independent = {
         **adjudicator,
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.6.md",
-        "prompt_version": "adjudicator-independent-v0.6",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-independent-v0.7.md",
+        "prompt_version": "adjudicator-independent-v0.7",
     }
     independent_template = load_prompt(independent)
     audit_path = Path(str(args.reviews_output) + ".invalid-attempts.jsonl")

@@ -86,6 +86,12 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.21 accepts unambiguous evidence formatting variants from
+Teacher C v0.7. Singleton objects and numeric step locations are normalized.
+A generic location is resolved only when the exact quote uniquely identifies
+a step or termination. Quotes, scores and decisions are never rewritten.
+Unresolved evidence remains subject to validation and bounded repair.
+
 Revision 1.33.20 uses structured Teacher C assessments with prompt v0.6.
 Contract compliance and per-score citations are separate from the short summary
 and actual required corrections. The runner checks cited text against the
