@@ -68,6 +68,15 @@ New adjudicator reviews, selection reports and SFT outputs use separate names.
 Acceptance thresholds and human rights approvals remain unchanged. A successful
 review does not guarantee enough independent groups for SFT.
 
+Revision 1.33.16 uses adjudicator prompt v0.3 and the advisory
+`scenarios/adjudication-expectations-v0.3.json` guide. The original scenario
+catalog and human approvals remain unchanged. The notebook first evaluates up
+to six representative approved scenarios, saving complete contracts, episodes,
+critic reviews and adjudications in a sample report. Inspect the report before
+setting `RUN_FULL_REVIEW = True` in the sample cell. Full review reuses matching
+sample decisions and validated critic checkpoints. The guide does not override
+the contract or establish that an episode should be accepted.
+
 Revision 1.33.15 imports matching validated checkpoints for both teachers.
 When Teacher C still returns an invalid result after bounded repairs, the
 episode is marked pending in the review status report and processing continues.

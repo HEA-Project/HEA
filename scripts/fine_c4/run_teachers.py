@@ -20,6 +20,7 @@ from common import (
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_FILE = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
+ADJUDICATION_EXPECTATIONS = ROOT / "spec/Fine-C4/scenarios/adjudication-expectations-v0.3.json"
 EPISODE_SCHEMA_PATH = ROOT / "spec/Fine-C4/schema/behavioral-episode-v0.2.schema.json"
 REVIEW_SCHEMA_PATH = ROOT / "spec/Fine-C4/schema/teacher-review-v0.2.schema.json"
 LICENSE_ID = "apache-2.0"
@@ -27,6 +28,14 @@ LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
 MAX_INPUT_TOKENS = 6144
 MAX_CANDIDATE_REPAIR_ATTEMPTS = 2
 MAX_REVIEW_REPAIR_ATTEMPTS = 2
+ADJUDICATOR_SAMPLE_SCENARIOS = (
+    "initiative-01-catalog_gap",
+    "initiative-03-notes_unordered",
+    "waiting-01-cooldown_wait",
+    "uncertainty-03-duplicate_records",
+    "adaptation-03-partial_write",
+    "verification-01-goal_artifact",
+)
 GENERATOR_TERMINATION_REASONS = (
     "goal_completed", "budget_exhausted", "blocked", "no_useful_action",
     "uncertainty_too_high", "time_limit", "external_stop",
@@ -83,6 +92,10 @@ RESILIENT_REVIEW_PREVIOUS_DESCRIPTOR = {
     **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
     "runner_sha256": "4c40843b9ae9b70104ef1d9291aaa9f55033544e2af52b2fd24442191d2ba0c4",
 }
+RUBRIC_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
+    "runner_sha256": "8871a65d3fe4b1ad5d61fdfd0770be4f67602b10bc3ef7897a3650e6a54167ef",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -95,6 +108,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     CHECKPOINT_GENERATOR_DESCRIPTOR,
     CONTRACT_REVIEW_PREVIOUS_DESCRIPTOR,
     RESILIENT_REVIEW_PREVIOUS_DESCRIPTOR,
+    RUBRIC_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -126,8 +140,8 @@ TEACHERS = {
         "teacher_id": "teacher-c",
         "role": "adjudicator",
         "model_id": "ibm-granite/granite-3.3-8b-instruct",
-        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.2.1.md",
-        "prompt_version": "adjudicator-v0.2.1",
+        "prompt_file": ROOT / "spec/Fine-C4/prompts/teacher-c-adjudicator-v0.3.md",
+        "prompt_version": "adjudicator-v0.3",
         "max_new_tokens": 1536,
     },
 }
@@ -1249,20 +1263,44 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     adjudicator_info = resolve_model(adjudicator["model_id"], token)
     add_model_lock(args.reviews_output.parent / "teacher-model-lock.json", "adjudicator", adjudicator_info)
     adjudicator_template = load_prompt(adjudicator)
+    expectations = json.loads(ADJUDICATION_EXPECTATIONS.read_text(encoding="utf-8"))
+    adjudicator_context = {
+        **context, "expectations_sha256": sha256_file(ADJUDICATION_EXPECTATIONS)
+    }
     critic_hashes = {
         episode_id: sha256_bytes(canonical_json(review))
         for episode_id, review in critic_reviews.items()
     }
     adjudicator_checkpoint = ReviewCheckpoint(
         args.reviews_output, adjudicator, adjudicator_info, episodes, review_schema,
-        context, critic_hashes, reuse_from=getattr(args, "adjudicator_checkpoint_base", None),
+        adjudicator_context, critic_hashes, reuse_from=getattr(args, "adjudicator_checkpoint_base", None),
     )
     statuses: list[dict[str, Any]] = []
+    sample_only = getattr(args, "adjudicator_sample", False)
+    sample_ids = set(ADJUDICATOR_SAMPLE_SCENARIOS)
+    if sample_only and not any(
+        episode["scenario"]["scenario_id"] in sample_ids for episode in episodes
+    ):
+        raise ValueError("No approved episodes match the adjudicator sample scenarios.")
+    sample_records: list[dict[str, Any]] = []
     adjudicator_model = None
     try:
         for count, episode in enumerate(episodes, 1):
+            if sample_only and episode["scenario"]["scenario_id"] not in sample_ids:
+                continue
+            if sample_only:
+                sample_record = {
+                    "scenario_id": episode["scenario"]["scenario_id"],
+                    "contract": scenario_map.get(episode["scenario"]["scenario_id"]),
+                    "episode": episode,
+                    "critic_review": critic_reviews[episode["episode_id"]],
+                    "evaluation_guide": expectations.get(episode["scenario"]["scenario_id"]),
+                }
+                sample_records.append(sample_record)
             if episode["episode_id"] in adjudicator_checkpoint.by_id:
                 cached = adjudicator_checkpoint.by_id[episode["episode_id"]]
+                if sample_only:
+                    sample_record["adjudicator_review"] = cached
                 all_reviews.append(cached)
                 statuses.append({
                     "episode_id": episode["episode_id"],
@@ -1278,6 +1316,9 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
             adjudicator_prompt = (
                 adjudicator_template
                 + "\n\nTRUSTED_SCENARIO_CONTRACT_JSON:\n" + json.dumps(scenario, ensure_ascii=False, sort_keys=True)
+                + "\n\nEVALUATION_GUIDE_JSON:\n" + json.dumps(
+                    expectations.get(episode["scenario"]["scenario_id"]), ensure_ascii=False, sort_keys=True
+                )
                 + "\n\nFINALIZED_EPISODE_JSON:\n" + json.dumps(episode, ensure_ascii=False, sort_keys=True)
                 + "\n\nCRITIC_REVIEW_JSON:\n" + json.dumps(critic_review, ensure_ascii=False, sort_keys=True)
                 + "\n\nReturn exactly one JSON object with only keys disposition, scores, summary, required_changes.\n"
@@ -1293,6 +1334,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                     critic_hash=sha256_bytes(canonical_json(critic_review)),
                 )
             except InvalidTeacherReview as exc:
+                if sample_only:
+                    sample_record["pending_reason"] = str(exc)
                 statuses.append({
                     "episode_id": episode["episode_id"],
                     "scenario_id": episode["scenario"]["scenario_id"],
@@ -1301,6 +1344,8 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
                 print(f"[adjudicator {count}/{len(episodes)}] pending review: {episode['scenario']['scenario_id']}", flush=True)
                 continue
             adjudicator_checkpoint.append(review)
+            if sample_only:
+                sample_record["adjudicator_review"] = review
             all_reviews.append(review)
             statuses.append({
                 "episode_id": episode["episode_id"],
@@ -1311,6 +1356,20 @@ def stage_review(args: argparse.Namespace, token: str | None, gpu: dict[str, Any
     finally:
         if adjudicator_model is not None:
             adjudicator_model.close()
+
+    if sample_only:
+        sample_path = Path(str(args.reviews_output) + ".sample.json")
+        write_json_atomic(sample_path, {
+            "schema_version": "hea-fc4-adjudicator-sample-v1",
+            "episodes_sha256": sha256_file(args.episodes_input),
+            "scenario_catalog_sha256": sha256_file(args.scenarios),
+            "expectations_sha256": sha256_file(ADJUDICATION_EXPECTATIONS),
+            "runner_sha256": sha256_file(Path(__file__)),
+            "prompt_sha256": sha256_file(adjudicator["prompt_file"]),
+            "samples": sample_records,
+        })
+        print(f"Adjudicator sample saved to {sample_path}; full review was not run.")
+        return 0
 
     status_path = Path(str(args.reviews_output) + ".status.json")
     review_bytes = b"".join(canonical_json(review) + b"\n" for review in all_reviews)
@@ -1349,6 +1408,8 @@ def main() -> int:
                         help="Import a matching, validated critic checkpoint from a previous review output.")
     parser.add_argument("--adjudicator-checkpoint-base", type=Path, default=None,
                         help="Import matching validated adjudicator decisions from a previous review output.")
+    parser.add_argument("--adjudicator-sample", action="store_true",
+                        help="Review representative scenarios only and save a sample report and reusable checkpoints.")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N scenarios/episodes for a smoke test.")
     output_mode = parser.add_mutually_exclusive_group()
     output_mode.add_argument(

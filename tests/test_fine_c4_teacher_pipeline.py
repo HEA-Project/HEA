@@ -663,6 +663,15 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_teachers.ReviewCheckpoint(*args, {"catalog": "changed"})
 
+    def test_adjudication_guide_covers_the_pilot_catalog(self):
+        scenarios = run_teachers.read_jsonl(run_teachers.SCENARIO_FILE)
+        guide = json.loads(run_teachers.ADJUDICATION_EXPECTATIONS.read_text(encoding="utf-8"))
+        self.assertEqual(set(guide), {item["scenario_id"] for item in scenarios})
+        self.assertTrue(set(run_teachers.ADJUDICATOR_SAMPLE_SCENARIOS) <= set(guide))
+        for entry in guide.values():
+            self.assertTrue(entry["valid_outcome"])
+            self.assertTrue(entry["adaptation_focus"])
+
     def test_review_stage_continues_after_invalid_adjudication(self):
         scenarios_path = ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl"
         scenarios = run_teachers.read_jsonl(scenarios_path)
@@ -702,6 +711,13 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
                 mock.patch.object(run_teachers, "QuantizedTeacher", FakeTeacher),
                 mock.patch.object(run_teachers, "validate_episode_semantics", return_value=[]),
             ):
+                args.adjudicator_sample = True
+                self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
+                self.assertFalse(args.reviews_output.exists())
+                sample = json.loads(Path(str(args.reviews_output) + ".sample.json").read_text())
+                self.assertEqual(len(sample["samples"]), 2)
+                self.assertTrue(all(item["evaluation_guide"] for item in sample["samples"]))
+                args.adjudicator_sample = False
                 self.assertEqual(run_teachers.stage_review(args, None, {}), 0)
             status = json.loads(Path(str(args.reviews_output) + ".status.json").read_text())
             self.assertEqual(status["pending_count"], 1)
