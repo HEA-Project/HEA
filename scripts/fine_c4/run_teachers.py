@@ -123,6 +123,10 @@ COMPACT_REVIEW_PREVIOUS_DESCRIPTOR = {
     **CALIBRATION_PREVIOUS_DESCRIPTOR,
     "runner_sha256": "d44fc52e11e6fa5f7860a4d9af67444a607b04d5d0e572f2c1ed456e7e3597d1",
 }
+PARTIAL_REVIEW_PREVIOUS_DESCRIPTOR = {
+    **CALIBRATION_PREVIOUS_DESCRIPTOR,
+    "runner_sha256": "1f64f05efd1e31a75355630525fb361e4b50444940ab4d836a3f34676ce4a22d",
+}
 PUBLISHED_GENERATOR_DESCRIPTORS = (
     LEGACY_GENERATOR_PROMPT_DESCRIPTOR,
     PRIOR_GENERATOR_PROMPT_DESCRIPTOR,
@@ -142,6 +146,7 @@ PUBLISHED_GENERATOR_DESCRIPTORS = (
     FORMAT_REVIEW_PREVIOUS_DESCRIPTOR,
     REFERENCE_REVIEW_PREVIOUS_DESCRIPTOR,
     COMPACT_REVIEW_PREVIOUS_DESCRIPTOR,
+    PARTIAL_REVIEW_PREVIOUS_DESCRIPTOR,
 )
 
 
@@ -1143,15 +1148,27 @@ def generate_validated_review(
                    "\n\nASSESSMENT_REFERENCES_JSON:\n"
                    + json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
     request = prompt
+    patch_base = None
+    patch_fields = None
     for attempt in range(MAX_REVIEW_REPAIR_ATTEMPTS + 1):
         raw = ""
         try:
             parsed, raw = model.generate(request, teacher["max_new_tokens"])
         except InvalidModelJSON as exc:
-            parsed = None
+            parsed = copy.deepcopy(patch_base) if patch_base is not None else None
             raw = getattr(exc, "raw_text", "")
             errors = [str(exc)]
         else:
+            if patch_base is not None:
+                try:
+                    parsed = merge_evidence_patch(patch_base, parsed, patch_fields)
+                except ValueError as exc:
+                    parsed = copy.deepcopy(patch_base)
+                    errors = [str(exc)]
+                else:
+                    errors = []
+            else:
+                errors = []
             parsed = omit_optional_nulls(parsed, result_schema)
             if teacher["role"] == "critic":
                 parsed = normalize_critic_category(parsed, result_schema)
@@ -1159,7 +1176,7 @@ def generate_validated_review(
                 parsed = normalize_adjudicator_changes(parsed)
                 if structured and not referenced:
                     parsed = normalize_score_evidence(parsed, episode)
-            errors = validate_schema(parsed, result_schema, source=f"{teacher['role']}.result")
+            errors.extend(validate_schema(parsed, result_schema, source=f"{teacher['role']}.result"))
         response_result = parsed
         if not errors and referenced:
             parsed = expand_assessment_references(parsed, catalog)
@@ -1236,6 +1253,25 @@ def generate_validated_review(
                 "contract_ref": "C reference, required for scores below 3",
             }}
         if referenced:
+            fields = evidence_patch_fields(response_result, result_schema, catalog)
+            if fields:
+                patch_base = copy.deepcopy(response_result)
+                patch_fields = fields
+                existing = patch_base.get("score_evidence", {})
+                selected = {name: existing.get(name, {}) for name in fields}
+                request = (
+                    prompt + f"\nREPAIR {attempt + 1}: Return only a JSON patch with score_evidence. "
+                    + "For each listed dimension return only the requested fields. "
+                    + "Keep the existing references when only rationale is requested. "
+                    + "Write a brief, specific rationale explaining how the selected E evidence "
+                    + "supports that dimension. Use E IDs for ref and C IDs for contract_ref.\n"
+                    + "REQUESTED_FIELDS: " + json.dumps(fields) + "\n"
+                    + "EXISTING_EVIDENCE: " + json.dumps(selected, ensure_ascii=False) + "\n"
+                    + "SCORES: " + json.dumps(patch_base["scores"]) + "\n"
+                )
+                continue
+            patch_base = None
+            patch_fields = None
             previous = {}
             if isinstance(response_result, dict):
                 previous = {key: response_result[key] for key in ("disposition", "scores", "contract_compliance")
@@ -1274,6 +1310,72 @@ def generate_validated_review(
             + "VALIDATION_ERRORS: " + "\n".join(errors)[:4000] + "\n"
         )
     raise RuntimeError("Review generation exited without a validated result")
+
+
+def evidence_patch_fields(
+    result: Any, schema: dict[str, Any], catalog: dict[str, Any],
+) -> dict[str, list[str]]:
+    """Identify only invalid evidence fields when the rest of the result is valid."""
+    if not isinstance(result, dict) or not isinstance(result.get("score_evidence"), dict):
+        return {}
+    without_evidence = {**result, "score_evidence": {}}
+    if validate_schema(without_evidence, schema, source="review"):
+        return {}
+    scores = result["scores"]
+    changes = result["required_changes"]
+    if result["disposition"] == "ACCEPT" and (changes or any(score < 3 for score in scores.values())):
+        return {}
+    if any(score < 3 for score in scores.values()) and not changes:
+        return {}
+    evidence = result["score_evidence"]
+    if any(name not in scores for name in evidence):
+        return {}
+    fields = {}
+    for name, score in scores.items():
+        item = evidence.get(name)
+        if item is None:
+            if score == 4 or score < 3:
+                fields[name] = ["ref", "rationale"] + (["contract_ref"] if score < 3 else [])
+            continue
+        if not isinstance(item, dict) or any(key not in {"ref", "rationale", "contract_ref"} for key in item):
+            fields[name] = ["ref", "rationale"] + (["contract_ref"] if score < 3 else [])
+            continue
+        needed = []
+        if not isinstance(item.get("ref"), str) or item["ref"] not in catalog["evidence"]:
+            needed.extend(["ref", "rationale"])
+        rationale = item.get("rationale")
+        if not isinstance(rationale, str) or not 12 <= len(rationale) <= 400:
+            needed.append("rationale")
+        contract_ref = item.get("contract_ref")
+        if (score < 3 or "contract_ref" in item) and (
+            not isinstance(contract_ref, str) or contract_ref not in catalog["contracts"]
+        ):
+            needed.append("contract_ref")
+        if needed:
+            fields[name] = list(dict.fromkeys(needed))
+    return fields
+
+
+def merge_evidence_patch(
+    base: dict[str, Any], patch: Any, fields: dict[str, list[str]],
+) -> dict[str, Any]:
+    """Merge only requested fields, keeping scores and decisions unchanged."""
+    if not isinstance(patch, dict) or set(patch) != {"score_evidence"}:
+        raise ValueError("Evidence repair must contain only score_evidence.")
+    evidence = patch["score_evidence"]
+    if not isinstance(evidence, dict) or set(evidence) != set(fields):
+        raise ValueError("Evidence repair must contain exactly the requested dimensions.")
+    result = copy.deepcopy(base)
+    for name, requested in fields.items():
+        item = evidence[name]
+        if not isinstance(item, dict) or set(item) != set(requested):
+            raise ValueError(f"Evidence repair for {name} must contain only {requested}.")
+        existing = result["score_evidence"].get(name)
+        if not isinstance(existing, dict):
+            existing = {}
+        existing = {key: value for key, value in existing.items() if key in {"ref", "rationale", "contract_ref"}}
+        result["score_evidence"][name] = {**existing, **item}
+    return result
 
 
 def assessment_reference_catalog(

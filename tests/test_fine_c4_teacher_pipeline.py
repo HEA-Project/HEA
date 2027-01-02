@@ -898,6 +898,50 @@ class FineC4TeacherPipelineTests(unittest.TestCase):
         self.assertEqual(review["result"]["scores"]["adaptation"], 3)
         self.assertIn("ACCEPT requires", model.prompts[1])
 
+    def test_reference_repair_patches_only_missing_evidence(self):
+        scenario = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")[0]
+        episode, _, _ = self.make_generated_candidate(scenario)
+        teacher = run_teachers.TEACHERS["adjudicator"]
+        info = {"model_name": teacher["model_id"], "model_revision": "a" * 40,
+                "license_id": "apache-2.0", "license_url": run_teachers.LICENSE_URL,
+                "model_card_url": "https://huggingface.co/" + teacher["model_id"]}
+        branch = next(b for b in self.review_schema["oneOf"]
+                      if b["properties"]["role"]["const"] == "adjudicator")
+        scores = {name: 3 for name in branch["properties"]["result"]["properties"]["scores"]["properties"]}
+        scores["adaptation"] = 4
+        initial = structured_test_result(scores)
+        initial["score_evidence"] = {"adaptation": {"ref": "E0"}}
+        class FakeTeacher:
+            def __init__(self):
+                self.prompts = []
+            def generate(self, prompt, max_new_tokens):
+                self.prompts.append(prompt)
+                if len(self.prompts) == 1:
+                    return initial, ""
+                return {"score_evidence": {"adaptation": {
+                    "rationale": "The selected observation supports the adaptation."
+                }}}, ""
+        model = FakeTeacher()
+        with tempfile.TemporaryDirectory() as temporary:
+            audit = Path(temporary) / "reviews.invalid-attempts.jsonl"
+            review = run_teachers.generate_validated_review(
+                model, "BASE", teacher, info, episode, self.review_schema,
+                critic_hash="a" * 64, scenario_contract=scenario, audit_path=audit,
+            )
+            assessment = run_teachers.load_assessment_evidence(audit, review)
+        self.assertEqual(review["result"]["scores"], scores)
+        self.assertEqual(len(model.prompts), 2)
+        self.assertIn('"adaptation": ["rationale"]', model.prompts[1])
+        self.assertEqual(assessment["score_evidence"]["adaptation"]["location"],
+                         run_teachers.assessment_reference_catalog(episode, scenario)["evidence"]["E0"]["location"])
+
+    def test_evidence_patch_rejects_unrequested_changes(self):
+        with self.assertRaisesRegex(ValueError, "only"):
+            run_teachers.merge_evidence_patch(
+                {"score_evidence": {}}, {"score_evidence": {"adaptation": {"ref": "E0", "score": 4}}},
+                {"adaptation": ["ref"]},
+            )
+
     def test_compact_context_preserves_source_text_and_assessment(self):
         scenario = run_teachers.read_jsonl(ROOT / "spec/Fine-C4/scenarios/scenarios-v0.1.jsonl")[0]
         episode, _, _ = self.make_generated_candidate(scenario)

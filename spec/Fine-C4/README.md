@@ -86,6 +86,13 @@ pending counts. To retry pending cases, use a new review output path and pass
 the previous output as both checkpoint bases. Existing valid decisions are
 reused only when their inputs and model provenance match.
 
+Revision 1.33.24 repairs invalid evidence fields in place when the rest of
+a Teacher C result is valid. The model supplies the missing rationale or
+reference, and the runner validates the merged result. Scores and dispositions
+are preserved during field repair. Existing v0.8 checkpoints remain compatible.
+A structurally valid review still requires inspection for relevant evidence
+and justified scores, especially when all dimensions receive 4.
+
 Revision 1.33.23 compacts repeated Teacher C context and repair prompts.
 The original trajectory text remains available through the reference catalog,
 including any text beyond the quoted excerpt. Independent assessments and
